@@ -9,12 +9,19 @@ import {
   CalendarDays,
   FileText,
   KeyRound,
-  UserCog
+  UserCog,
+  LogOut
 } from 'lucide-react';
 import { ROLES } from './constants/schoolConfig';
-import { DEFAULT_TODAY, getCurrentTimeWIB } from './utils/formatters';
+import { DEFAULT_TODAY, getCurrentTimeWIB, getInitials } from './utils/formatters';
+import {
+  loadAuthSession,
+  saveAuthSession,
+  clearAuthSession
+} from './utils/authSession';
 import { INITIAL_STUDENTS, INITIAL_DAILY_ATTENDANCE } from './data/mockAttendance';
 import ToastStack from './components/ToastStack';
+import LoginView from './modules/LoginView';
 import AttendanceInputModule from './modules/AttendanceInputModule';
 import MonthlyRecapModule from './modules/MonthlyRecapModule';
 import WeeklyReportModule from './modules/WeeklyReportModule';
@@ -65,8 +72,14 @@ const NAV_ITEMS = [
 ];
 
 export default function App() {
-  const [activeModule, setActiveModule] = useState('absensi');
-  const [activeRoleId, setActiveRoleId] = useState('guru');
+  const [authSession, setAuthSession] = useState(() => loadAuthSession());
+  const [loginPreferredRole, setLoginPreferredRole] = useState('guru');
+  const [activeModule, setActiveModule] = useState(() => {
+    const existing = loadAuthSession();
+    if (existing?.roleId === 'uks') return 'rapor_report';
+    if (existing?.roleId === 'it') return 'rbac_guide';
+    return 'absensi';
+  });
   const [selectedDate, setSelectedDate] = useState(DEFAULT_TODAY);
 
   // State Terpusat (Single Source of Truth frontend, siap disambungkan ke backend TBA)
@@ -75,10 +88,10 @@ export default function App() {
   const [uksFollowUps, setUksFollowUps] = useState({});
   const [toasts, setToasts] = useState([]);
 
-  const currentRole = useMemo(
-    () => ROLES.find((r) => r.id === activeRoleId) || ROLES[0],
-    [activeRoleId]
-  );
+  const currentRole = useMemo(() => {
+    const roleId = authSession?.roleId || 'guru';
+    return ROLES.find((r) => r.id === roleId) || ROLES[0];
+  }, [authSession]);
 
   const addToast = (type, title, message = '') => {
     const id = Date.now() + Math.random();
@@ -142,16 +155,31 @@ export default function App() {
     });
   }, [students, currentDailyRecords, selectedDate]);
 
-  const handleSwitchRole = (roleId) => {
-    const nextRole = ROLES.find((r) => r.id === roleId);
-    if (!nextRole) return;
-    setActiveRoleId(roleId);
+  const handleLoginSuccess = (session, account) => {
+    saveAuthSession(session);
+    setAuthSession(session);
+    setActiveModule(account.defaultModule || 'absensi');
+    const roleCfg = ROLES.find((r) => r.id === session.roleId);
     addToast(
-      nextRole.canAccessRestricted ? 'info' : 'warning',
-      `Peran Aktif: ${nextRole.label}`,
-      nextRole.canAccessRestricted
-        ? 'Memiliki otorisasi akses terbatas ke 3 komponen Rapor/Report.'
-        : 'Akses standar. Komponen Rapor/Report (Kesehatan, Keterlambatan, Dinas) terkunci oleh RBAC.'
+      roleCfg?.canAccessRestricted ? 'success' : 'info',
+      `Selamat Datang, ${account.name}`,
+      roleCfg?.canAccessRestricted
+        ? `Masuk sebagai ${account.title} (Akses Penuh / Terbatas Rapor dibuka).`
+        : `Masuk sebagai ${account.title} (Akses Standar: Rapor Terbatas dikunci oleh RBAC).`
+    );
+  };
+
+  const handleLogout = (nextRoleId = null) => {
+    const fallbackRole = nextRoleId || authSession?.roleId || 'guru';
+    clearAuthSession();
+    setAuthSession(null);
+    setLoginPreferredRole(fallbackRole);
+    addToast(
+      'info',
+      'Sesi Berakhir',
+      nextRoleId
+        ? 'Silakan lanjutkan masuk menggunakan akun peran yang dipilih.'
+        : 'Anda telah keluar dari aplikasi SiHadir SD Bhinekas.'
     );
   };
 
@@ -254,7 +282,7 @@ export default function App() {
             monthlyAggregates={monthlyAggregates}
             uksFollowUps={uksFollowUps}
             onToggleUksStatus={handleToggleUksStatus}
-            onSwitchRole={handleSwitchRole}
+            onRequestLogoutToRole={(roleId) => handleLogout(roleId)}
             onBackToAttendance={() => setActiveModule('absensi')}
             onNotify={addToast}
           />
@@ -264,13 +292,26 @@ export default function App() {
           <RbacAndLaravelModule
             currentRole={currentRole}
             onNavigateModule={setActiveModule}
-            onSwitchRole={handleSwitchRole}
+            onRequestLogoutToRole={(roleId) => handleLogout(roleId)}
           />
         );
       default:
         return null;
     }
   };
+
+  // GERBANG AUTENTIKASI AWAL: Tampilkan LoginView jika belum terautentikasi
+  if (!authSession) {
+    return (
+      <>
+        <LoginView
+          initialRoleId={loginPreferredRole}
+          onLoginSuccess={handleLoginSuccess}
+        />
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex">
@@ -334,7 +375,8 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-100 bg-slate-50/70">
+        {/* Kartu Profil Terautentikasi + Tombol Keluar */}
+        <div className="p-4 border-t border-slate-100 bg-slate-50/70 space-y-2.5">
           <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${currentRole.badgeClass}`}>
@@ -348,65 +390,76 @@ export default function App() {
               )}
             </div>
             <div>
-              <p className="text-xs font-bold text-slate-800 truncate">{currentRole.userName}</p>
+              <p className="text-xs font-bold text-slate-800 truncate">{authSession.name}</p>
               <p className="text-[11px] text-slate-500 truncate">{currentRole.unit}</p>
+              <p className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                {authSession.email}
+              </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => handleLogout()}
+            className="w-full py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Keluar / Ganti Akun</span>
+          </button>
         </div>
       </aside>
 
-      {/* KONTEN UTAMA + TOPBAR RBAC */}
+      {/* KONTEN UTAMA + TOPBAR STATUS AUTENTIKASI */}
       <div className="flex-1 lg:pl-72 flex flex-col min-w-0">
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-          <div className="px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 lg:hidden">
-                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                  <BookOpenCheck className="w-4 h-4" />
+          <div className="px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 lg:hidden">
+                <BookOpenCheck className="w-4 h-4" />
+              </div>
+              <div className="lg:hidden min-w-0">
+                <p className="font-extrabold text-slate-800 text-sm leading-none truncate">
+                  SiHadir <span className="text-indigo-600">SD Bhinekas</span>
+                </p>
+                <p className="text-[10px] text-slate-500 mt-0.5 truncate">{authSession.name}</p>
+              </div>
+
+              <div className="hidden lg:flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-extrabold flex items-center justify-center">
+                  {getInitials(authSession.name)}
                 </div>
                 <div>
-                  <p className="font-extrabold text-slate-800 text-sm leading-none">
-                    SiHadir <span className="text-indigo-600">SD Bhinekas</span>
+                  <p className="text-xs font-extrabold text-slate-800 leading-tight">
+                    {authSession.name}
                   </p>
-                  <p className="text-[10px] text-slate-500 mt-0.5">PIC: Pak Restu • Telkom Univ</p>
+                  <p className="text-[11px] text-slate-400 font-mono leading-tight">
+                    NIP: {authSession.nip}
+                  </p>
                 </div>
               </div>
-
-              <div className="hidden lg:flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-400">Simulasi RBAC:</span>
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold border ${currentRole.badgeClass}`}>
-                  <UserCog className="w-3.5 h-3.5" />
-                  {currentRole.label}
-                </span>
-              </div>
-
-              <span className={`lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold border ${currentRole.badgeClass}`}>
-                {currentRole.canAccessRestricted ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-                {currentRole.shortLabel}
-              </span>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 md:pb-0">
-              <span className="text-[11px] font-bold text-slate-400 mr-1 hidden xl:inline whitespace-nowrap">
-                Ganti Peran:
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${currentRole.badgeClass}`}
+              >
+                <UserCog className="w-3.5 h-3.5 hidden sm:inline" />
+                <span>{currentRole.label}</span>
+                {currentRole.canAccessRestricted ? (
+                  <Unlock className="w-3 h-3 text-emerald-600" />
+                ) : (
+                  <Lock className="w-3 h-3 text-rose-500" />
+                )}
               </span>
-              {ROLES.map((role) => {
-                const active = activeRoleId === role.id;
-                return (
-                  <button
-                    key={role.id}
-                    type="button"
-                    onClick={() => handleSwitchRole(role.id)}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap border transition cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {role.label}
-                  </button>
-                );
-              })}
+
+              <button
+                type="button"
+                onClick={() => handleLogout()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-700 text-xs font-bold transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Keluar</span>
+              </button>
             </div>
           </div>
         </header>

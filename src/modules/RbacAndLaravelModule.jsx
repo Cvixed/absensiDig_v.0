@@ -17,7 +17,11 @@ import {
  * Modul 6 Flowchart:
  * Alur Flowchart, Matriks RBAC, dan Kontrak Kesiapan Backend Laravel (TBA).
  */
-export default function RbacAndLaravelModule({ currentRole, onNavigateModule, onSwitchRole }) {
+export default function RbacAndLaravelModule({
+  currentRole,
+  onNavigateModule,
+  onRequestLogoutToRole
+}) {
   const renderCellBadge = (val) => {
     if (val.includes('Ditolak')) {
       return (
@@ -88,24 +92,28 @@ export default function RbacAndLaravelModule({ currentRole, onNavigateModule, on
               Matriks Hak Akses (Role-Based Access Control / RBAC)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Klik peran pada tombol di kanan atau di Topbar untuk menguji penegakan akses secara langsung.
+              Klik peran untuk keluar dari sesi saat ini dan login ulang menggunakan akun peran tersebut.
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {ROLES.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => onSwitchRole(r.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                  currentRole.id === r.id
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                Uji: {r.shortLabel}
-              </button>
-            ))}
+            {ROLES.map((r) => {
+              const isCurrent = currentRole.id === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  disabled={isCurrent}
+                  onClick={() => onRequestLogoutToRole(r.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer disabled:cursor-default ${
+                    isCurrent
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {isCurrent ? `Aktif: ${r.shortLabel}` : `Login: ${r.shortLabel}`}
+                </button>
+              );
+            })}
           </div>
         </div>
 

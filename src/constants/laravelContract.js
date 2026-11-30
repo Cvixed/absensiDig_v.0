@@ -4,6 +4,22 @@
  */
 export const LARAVEL_ROUTES_SPEC = [
   {
+    stage: 'Auth',
+    method: 'POST',
+    path: '/login',
+    controller: 'AuthenticatedSessionController@store',
+    middleware: 'guest',
+    desc: 'Autentikasi pengguna (Email Sekolah atau NIP + Kata Sandi) dan pemuatan peran RBAC.'
+  },
+  {
+    stage: 'Auth',
+    method: 'POST',
+    path: '/logout',
+    controller: 'AuthenticatedSessionController@destroy',
+    middleware: 'auth',
+    desc: 'Mengakhiri sesi pengguna yang sedang aktif.'
+  },
+  {
     stage: 'Tahap 1 & 2',
     method: 'GET',
     path: '/attendance',

@@ -1,11 +1,15 @@
 import React from 'react';
-import { Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Lock, LogOut, ShieldAlert, ShieldCheck } from 'lucide-react';
 
 /**
  * Halaman 403 Akses Terbatas ketika Guru / Wali Kelas mencoba membuka
  * 3 Komponen Rapor/Report (Kualitas Kesehatan, Keterlambatan, Laporan Dinas).
  */
-export default function RestrictedAccessView({ currentRole, onSwitchRole, onBackToAttendance }) {
+export default function RestrictedAccessView({
+  currentRole,
+  onRequestLogoutToRole,
+  onBackToAttendance
+}) {
   return (
     <div className="max-w-3xl mx-auto py-8 px-4">
       <div className="bg-white rounded-3xl border border-rose-200 shadow-sm overflow-hidden">
@@ -27,7 +31,7 @@ export default function RestrictedAccessView({ currentRole, onSwitchRole, onBack
           <div className="p-4 rounded-2xl bg-rose-50 border border-rose-100 flex items-start gap-3">
             <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             <div className="text-sm text-rose-900 leading-relaxed">
-              Peran Anda saat ini adalah <strong>{currentRole.label}</strong>. Berdasarkan ketentuan{' '}
+              Akun Anda masuk sebagai <strong>{currentRole.label}</strong>. Berdasarkan ketentuan{' '}
               <strong>Flowchart Digitalisasi Absensi Sekolah (Tahap 6 — Pengaturan Hak Akses)</strong>,
               data <strong>Kualitas Kesehatan</strong>, <strong>Keterlambatan</strong>, dan{' '}
               <strong>Laporan Dinas</strong> bersifat rahasia dan <strong>hanya dapat diakses oleh</strong>:
@@ -64,20 +68,22 @@ export default function RestrictedAccessView({ currentRole, onSwitchRole, onBack
             </button>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-500 font-medium">Uji akses cepat (Simulasi Demo):</span>
+              <span className="text-xs text-slate-500 font-medium">Keluar & login ulang sebagai:</span>
               <button
                 type="button"
-                onClick={() => onSwitchRole('uks')}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+                onClick={() => onRequestLogoutToRole('uks')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
               >
-                Buka sebagai UKS
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Login UKS</span>
               </button>
               <button
                 type="button"
-                onClick={() => onSwitchRole('manajemen')}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer"
+                onClick={() => onRequestLogoutToRole('manajemen')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer"
               >
-                Buka sebagai Manajemen
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Login Manajemen</span>
               </button>
             </div>
           </div>

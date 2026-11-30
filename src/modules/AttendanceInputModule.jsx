@@ -332,7 +332,7 @@ export default function AttendanceInputModule({
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
             <Info className="w-4 h-4 shrink-0" />
             <span>
-              Mode <strong>{currentRole.label}</strong> bersifat <em>Lihat Saja</em> pada form input harian. Ganti peran ke <strong>Guru / Admin</strong> di bilah atas untuk menguji input presensi.
+              Mode <strong>{currentRole.label}</strong> bersifat <em>Lihat Saja</em> pada form input harian. Keluar lalu masuk sebagai <strong>Guru / Admin</strong> jika ingin menguji input presensi.
             </span>
           </div>
         )}
@@ -363,8 +363,14 @@ export default function AttendanceInputModule({
 
           <button
             type="button"
+            disabled={!currentRole.canImportCsv}
+            title={
+              currentRole.canImportCsv
+                ? 'Import presensi harian dari CSV'
+                : 'Import CSV khusus peran Admin Sekolah, Manajemen, atau IT'
+            }
             onClick={() => setShowCsvPanel((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-xs sm:text-sm border transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-xs sm:text-sm border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
               showCsvPanel
                 ? 'bg-indigo-50 text-indigo-700 border-indigo-300'
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -397,7 +403,7 @@ export default function AttendanceInputModule({
       </div>
 
       {/* PANEL IMPORT CSV */}
-      {showCsvPanel && (
+      {showCsvPanel && currentRole.canImportCsv && (
         <div className="bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>

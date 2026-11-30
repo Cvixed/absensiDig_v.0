@@ -22,7 +22,7 @@ export default function RestrictedRaporModule({
   monthlyAggregates,
   uksFollowUps,
   onToggleUksStatus,
-  onSwitchRole,
+  onRequestLogoutToRole,
   onBackToAttendance,
   onNotify
 }) {
@@ -32,7 +32,7 @@ export default function RestrictedRaporModule({
     return (
       <RestrictedAccessView
         currentRole={currentRole}
-        onSwitchRole={onSwitchRole}
+        onRequestLogoutToRole={onRequestLogoutToRole}
         onBackToAttendance={onBackToAttendance}
       />
     );

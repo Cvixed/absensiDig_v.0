@@ -21,15 +21,21 @@ Rangka antarmuka ini memetakan langsung 6 tahapan utama dari **Flowchart Digital
 
 ---
 
-## Ketentuan Hak Akses Terbatas (RBAC)
+## Autentikasi & Hak Akses Terbatas (RBAC)
 
-Sesuai kebijakan keamanan data pada flowchart, **3 komponen Rapor/Report** (*Kualitas Kesehatan*, *Keterlambatan*, dan *Laporan Dinas*) hanya dapat diakses oleh:
-- **UKS** (termasuk kewenangan tindak lanjut pada tab Kualitas Kesehatan)
-- **Manajemen Sekolah**
-- **Admin Sekolah**
-- **IT**
+Aplikasi diawali dengan **halaman login berbasis peran (`LoginView`)** yang mendukung masuk menggunakan **Email Sekolah** atau **NIP**, lengkap dengan validasi kata sandi dan tombol **Masuk Demo Cepat (1 Klik untuk Presentasi)**.
 
-Pengguna di luar kelompok tersebut (contoh: **Guru / Wali Kelas**) akan diblokir dengan tampilan **HTTP 403 • Akses Terbatas** saat mencoba membuka modul Rapor/Report. Di bilah atas aplikasi tersedia **Role Switcher** untuk mensimulasikan ke-5 peran secara langsung.
+### Daftar Akun Demo per Peran
+
+| Peran | Email Sekolah | NIP | Kata Sandi | Hak Akses Utama |
+| :--- | :--- | :--- | :--- | :--- |
+| **Guru / Wali Kelas** | `siti.aminah@sdbhinekas.sch.id` | `198804122015032001` | `guru123` | Input Absensi, Rekap Bulanan, Weekly Report (*3 Komponen Rapor Terkunci 403*) |
+| **UKS** | `uks.rina@sdbhinekas.sch.id` | `199207182019032004` | `uks123` | Akses Rapor Terbatas (Fokus & Tindak Lanjut *Kualitas Kesehatan*) |
+| **Manajemen Sekolah** | `kepsek.hendra@sdbhinekas.sch.id` | `197103051998021002` | `manajemen123` | Akses Penuh + CSV + 3 Komponen Rapor Terbatas |
+| **Admin Sekolah** | `restu.admin@sdbhinekas.sch.id` | `198511202010011003` | `admin123` | Akses Penuh Operasional + Import/Export CSV + 3 Komponen Rapor Terbatas |
+| **IT** | `it.support@sdbhinekas.sch.id` | `202400010005` | `it123` | Akses Penuh + Audit Matriks RBAC & Kontrak Route Laravel |
+
+Sesuai kebijakan keamanan data pada flowchart, **3 komponen Rapor/Report** (*Kualitas Kesehatan*, *Keterlambatan*, dan *Laporan Dinas*) hanya dapat diakses oleh **UKS**, **Manajemen Sekolah**, **Admin Sekolah**, dan **IT**. Pengguna di luar kelompok tersebut (contoh: **Guru / Wali Kelas**) akan diblokir dengan tampilan **HTTP 403 • Akses Terbatas**.
 
 ---
 
@@ -40,24 +46,27 @@ Pengguna di luar kelompok tersebut (contoh: **Guru / Wali Kelas**) akan diblokir
 ├── package.json
 ├── vite.config.js
 └── src/
-    ├── App.jsx                          # Shell utama, state terpusat, sidebar & navigasi mobile
+    ├── App.jsx                          # Shell utama, auth guard, state terpusat, sidebar & navigasi mobile
     ├── index.css                        # Entry Tailwind CSS v4
     ├── main.jsx                         # Entry point React
     ├── components/
     │   ├── RestrictedAccessView.jsx     # Tampilan HTTP 403 untuk akses terbatas RBAC
     │   └── ToastStack.jsx               # Notifikasi toast global
     ├── constants/
+    │   ├── authAccounts.js              # Akun simulasi login per peran (sementara sebelum backend)
     │   ├── laravelContract.js           # Pemetaan kontrak endpoint Laravel + matriks RBAC (TBA)
     │   └── schoolConfig.js              # Konfigurasi Role, Fase A/B/C, Kelas, & gaya status
     ├── data/
     │   └── mockAttendance.js            # Data simulasi awal siswa & presensi (sementara sebelum backend)
     ├── modules/
+    │   ├── LoginView.jsx                # Halaman login awal berbasis peran (Email/NIP + Kata Sandi)
     │   ├── AttendanceInputModule.jsx    # Tahap 1 & 2: Input absensi harian & CSV Import/Export
     │   ├── MonthlyRecapModule.jsx       # Tahap 3: Rekap bulanan & grafik kelas
     │   ├── WeeklyReportModule.jsx       # Tahap 4A: Laporan mingguan orang tua
     │   ├── RestrictedRaporModule.jsx    # Tahap 4B & 5: Kesehatan, Keterlambatan, Laporan Dinas
     │   └── RbacAndLaravelModule.jsx     # Tahap 6: Alur flowchart, matriks RBAC & kontrak Laravel
     └── utils/
+        ├── authSession.js               # Validasi kredensial & manajemen sesi localStorage
         ├── csv.js                       # Utilitas Export CSV (UTF-8 BOM) & Parser Import CSV
         └── formatters.js                # Format tanggal Indonesia, WIB, inisial, & clipboard
 ```
