@@ -1,0 +1,594 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Menu,
+  X,
+  ChevronDown,
+  ChevronRight,
+  ChevronLeft,
+  Pin,
+  PinOff,
+  ClipboardCheck,
+  UserCheck,
+  FileSpreadsheet,
+  BarChart3,
+  CalendarRange,
+  Award,
+  GraduationCap,
+  History,
+  HeartPulse,
+  Home,
+  LogOut
+} from 'lucide-react';
+import { useSchool } from '../context/SchoolContext';
+import { getInitials } from '../utils/formatters';
+import BinekasLogo from './BinekasLogo';
+
+const PAGE_META = {
+  absensi_harian: {
+    title: 'Input Kehadiran Harian',
+    subtitle: 'Catat presensi harian, scan QR Code, atau koreksi kehadiran siswa'
+  },
+  export_csv: {
+    title: 'Export CSV & Impor Data',
+    subtitle: 'Unduh laporan Excel/Sheets dan impor data presensi atau master siswa'
+  },
+  rekap_bulanan: {
+    title: 'Rekap Bulanan',
+    subtitle: 'Ringkasan akumulasi kehadiran bulanan per kelas dan fase'
+  },
+  weekly_report: {
+    title: 'Laporan Mingguan & WhatsApp',
+    subtitle: 'Pemantauan mingguan dan pengiriman laporan ke orang tua siswa'
+  },
+  rapor_report: {
+    title: 'Raport & Pemantauan Siswa',
+    subtitle: 'Raport cetak, tindak lanjut kesehatan UKS, peringatan terlambat, & laporan dinas'
+  },
+  audit_log: {
+    title: 'Audit Log & Hak Akses',
+    subtitle: 'Riwayat koreksi kehadiran dan cakupan peran akun aktif'
+  },
+  teachers: {
+    title: 'Manajemen Akun & Guru',
+    subtitle: 'Kelola pengguna 7 peran, wali kelas, dan status keaktifan akun'
+  },
+  parent_portal: {
+    title: 'Portal Orang Tua Siswa',
+    subtitle: 'Pantau kehadiran harian, laporan mingguan, dan notifikasi ananda'
+  }
+};
+
+export default function AppLayout({ children }) {
+  const {
+    profile,
+    currentRole,
+    assignedClasses,
+    activeAcademicYear,
+    activeModule,
+    setActiveModule,
+    handleLogout
+  } = useSchool();
+
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocusedWithin, setIsFocusedWithin] = useState(false);
+  const [isPinned, setIsPinned] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  const isInputGroupActive =
+    activeModule === 'absensi_harian' || activeModule === 'export_csv';
+  const [inputMenuOpen, setInputMenuOpen] = useState(() => isInputGroupActive);
+
+  useEffect(() => {
+    if (isInputGroupActive) {
+      setInputMenuOpen(true);
+    }
+  }, [isInputGroupActive]);
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setMobileDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileDrawerOpen]);
+
+  const isSidebarExpanded = isPinned || isHovered || isFocusedWithin;
+
+  const displayName = profile?.full_name || 'Pengguna Sekolah Binekas';
+  const displaySub =
+    profile?.nip ||
+    (assignedClasses.length > 0
+      ? assignedClasses.map((c) => c.name).join(', ')
+      : profile?.unit || profile?.email || '-');
+
+  const activeMeta = PAGE_META[activeModule] || PAGE_META.absensi_harian;
+
+  const handleSelectModule = useCallback(
+    (moduleId, closeMobile = false) => {
+      setActiveModule(moduleId);
+      if (closeMobile) {
+        setMobileDrawerOpen(false);
+      }
+    },
+    [setActiveModule]
+  );
+
+  const handleSidebarFocus = (e) => {
+    try {
+      if (e.target.matches(':focus-visible')) {
+        setIsFocusedWithin(true);
+      }
+    } catch {
+      setIsFocusedWithin(true);
+    }
+  };
+
+  const handleSidebarBlur = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setIsFocusedWithin(false);
+    }
+  };
+
+  const handleToggleInputMenu = (expanded, isMobile) => {
+    if (!isMobile && !expanded) {
+      setIsHovered(true);
+      setInputMenuOpen(true);
+      if (!isInputGroupActive) {
+        setActiveModule('absensi_harian');
+      }
+      return;
+    }
+    setInputMenuOpen((prev) => !prev);
+  };
+
+  // Menyusun daftar menu secara ketat berdasarkan izin RBAC peran aktif
+  const primaryMenuItems = useMemo(() => {
+    if (currentRole.isParentPortal) {
+      return [{ id: 'parent_portal', label: 'Portal Orang Tua', Icon: Home }];
+    }
+
+    if (profile?.role === 'uks') {
+      return [{ id: 'rapor_report', label: 'Kesehatan & UKS', Icon: HeartPulse }];
+    }
+
+    const items = [];
+    if (currentRole.canAccessMonthly) {
+      items.push({ id: 'rekap_bulanan', label: 'Rekap Bulanan', Icon: BarChart3 });
+    }
+    if (currentRole.canAccessWeekly) {
+      items.push({ id: 'weekly_report', label: 'Laporan Mingguan', Icon: CalendarRange });
+    }
+    if (currentRole.canAccessRaport) {
+      items.push({ id: 'rapor_report', label: 'Raport & Pemantauan', Icon: Award });
+    }
+    if (currentRole.canViewAuditLogs) {
+      items.push({ id: 'audit_log', label: 'Audit Log & Peran', Icon: History });
+    }
+    if (currentRole.canManageUsers) {
+      items.push({ id: 'teachers', label: 'Manajemen Akun', Icon: GraduationCap });
+    }
+    return items;
+  }, [currentRole, profile?.role]);
+
+  const showAttendanceDropdown =
+    !currentRole.isParentPortal && profile?.role !== 'uks' && currentRole.canAccessAttendance;
+
+  const renderNavItems = ({ expanded, isMobile = false }) => {
+    const showDropdownChildren = expanded && inputMenuOpen;
+
+    return (
+      <nav aria-label="Menu utama aplikasi" className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
+        {expanded && (
+          <p className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Menu Portal
+          </p>
+        )}
+
+        {/* Menu Induk: Input Absensi (Dropdown Accordion) */}
+        {showAttendanceDropdown && (
+          <div>
+            <button
+              type="button"
+              onClick={() => handleToggleInputMenu(expanded, isMobile)}
+              aria-expanded={showDropdownChildren}
+              aria-label={!expanded ? 'Input Absensi' : undefined}
+              title={!expanded ? 'Input Absensi' : undefined}
+              className={`flex items-center rounded-xl transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                expanded ? 'w-full px-3 py-2.5 justify-between gap-2.5' : 'w-12 h-11 mx-auto justify-center'
+              } ${
+                isInputGroupActive
+                  ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-semibold'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <ClipboardCheck
+                  className={`w-5 h-5 shrink-0 ${
+                    isInputGroupActive ? 'text-[#0099A8]' : 'text-slate-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                {expanded && <span className="text-sm truncate">Input Absensi</span>}
+              </span>
+
+              {expanded && (
+                <ChevronDown
+                  className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                    inputMenuOpen ? 'rotate-180 text-[#0099A8]' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+
+            <div
+              className={`grid transition-all duration-200 ease-out ${
+                showDropdownChildren
+                  ? 'grid-rows-[1fr] opacity-100 mt-1'
+                  : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+              }`}
+              aria-hidden={!showDropdownChildren}
+            >
+              <div className="overflow-hidden">
+                <div className="ml-5 pl-3 border-l-2 border-[#0099A8]/30 space-y-1 py-0.5">
+                  <button
+                    type="button"
+                    tabIndex={showDropdownChildren ? 0 : -1}
+                    onClick={() => handleSelectModule('absensi_harian', isMobile)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                      activeModule === 'absensi_harian'
+                        ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+                    }`}
+                  >
+                    <UserCheck
+                      className={`w-4 h-4 shrink-0 ${
+                        activeModule === 'absensi_harian' ? 'text-[#0099A8]' : 'text-slate-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Input Kehadiran Harian</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    tabIndex={showDropdownChildren ? 0 : -1}
+                    onClick={() => handleSelectModule('export_csv', isMobile)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                      activeModule === 'export_csv'
+                        ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+                    }`}
+                  >
+                    <FileSpreadsheet
+                      className={`w-4 h-4 shrink-0 ${
+                        activeModule === 'export_csv' ? 'text-[#0099A8]' : 'text-slate-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Export CSV &amp; Impor</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Menu Tingkat Atas Lainnya */}
+        {primaryMenuItems.map(({ id, label, Icon }) => {
+          const isActive = activeModule === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => handleSelectModule(id, isMobile)}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={!expanded ? label : undefined}
+              title={!expanded ? label : undefined}
+              className={`relative flex items-center rounded-xl transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                expanded ? 'w-full px-3 py-2.5 gap-3' : 'w-12 h-11 mx-auto justify-center'
+              } ${
+                isActive
+                  ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-semibold'
+              }`}
+            >
+              {isActive && expanded && (
+                <span
+                  className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#0099A8]"
+                  aria-hidden="true"
+                />
+              )}
+              <Icon
+                className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#0099A8]' : 'text-slate-500'}`}
+                aria-hidden="true"
+              />
+              {expanded && <span className="text-sm truncate">{label}</span>}
+            </button>
+          );
+        })}
+      </nav>
+    );
+  };
+
+  const renderSidebarFooter = ({ expanded, isMobile = false }) => (
+    <div className="p-3 border-t border-slate-200/80 shrink-0">
+      {expanded ? (
+        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="relative w-9 h-9 rounded-full bg-[#0099A8]/12 text-[#006F7A] font-bold text-xs flex items-center justify-center shrink-0">
+              {getInitials(displayName)}
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${currentRole.dotClass}`}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-slate-800 truncate">{displayName}</p>
+              <p className="text-[11px] text-slate-500 truncate">{displaySub}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-semibold truncate ${currentRole.badgeClass}`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentRole.dotClass}`}
+                aria-hidden="true"
+              />
+              <span className="truncate">{currentRole.shortLabel}</span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isMobile) setMobileDrawerOpen(false);
+                handleLogout();
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-[#B91C1C] hover:bg-[#E31E24]/8 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Keluar</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center gap-2">
+          <div
+            className="relative w-10 h-10 rounded-full bg-[#0099A8]/12 text-[#006F7A] font-bold text-xs flex items-center justify-center"
+            title={`${displayName} • ${currentRole.label}`}
+          >
+            {getInitials(displayName)}
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${currentRole.dotClass}`}
+              aria-hidden="true"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => handleLogout()}
+            aria-label="Keluar dari akun"
+            title="Keluar"
+            className="w-10 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#B91C1C] hover:bg-[#E31E24]/8 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+          >
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#0099A8] focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Lewati ke konten utama
+      </a>
+
+      {/* DESKTOP COLLAPSIBLE HOVER SIDEBAR (lg+) */}
+      <aside
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onFocus={handleSidebarFocus}
+        onBlur={handleSidebarBlur}
+        aria-label="Navigasi samping Sekolah Binekas"
+        className={`no-print hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 bg-white border-r border-slate-200 transition-all duration-200 ease-out ${
+          isSidebarExpanded ? 'w-72 shadow-lg shadow-slate-200/50' : 'w-[76px]'
+        }`}
+      >
+        <div className="grid grid-cols-5 h-1 shrink-0" aria-hidden="true">
+          <div className="bg-[#76BC21]" />
+          <div className="bg-[#F37021]" />
+          <div className="bg-[#E31E24]" />
+          <div className="bg-[#29ABE2]" />
+          <div className="bg-[#0099A8]" />
+        </div>
+
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -right-2.5 top-20 w-5 h-8 rounded-full bg-white border border-slate-200 shadow-xs flex items-center justify-center transition-colors ${
+            isSidebarExpanded ? 'text-[#0099A8] border-[#0099A8]/35' : 'text-slate-400'
+          }`}
+        >
+          {isSidebarExpanded ? (
+            <ChevronLeft className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5" />
+          )}
+        </div>
+
+        <div
+          className={`h-16 border-b border-slate-200/80 flex items-center shrink-0 ${
+            isSidebarExpanded ? 'px-4 justify-between gap-2' : 'px-2 justify-center'
+          }`}
+        >
+          {isSidebarExpanded ? (
+            <>
+              <BinekasLogo size="sm" showTagline />
+              <button
+                type="button"
+                onClick={() => setIsPinned((prev) => !prev)}
+                aria-pressed={isPinned}
+                aria-label={isPinned ? 'Lepas sematan menu samping' : 'Sematkan menu samping'}
+                title={isPinned ? 'Lepas sematan sidebar' : 'Sematkan sidebar tetap terbuka'}
+                className={`p-2 rounded-lg border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                  isPinned
+                    ? 'bg-[#0099A8]/12 border-[#0099A8]/30 text-[#006F7A]'
+                    : 'bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                {isPinned ? (
+                  <PinOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Pin className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </>
+          ) : (
+            <BinekasLogo compact size="md" />
+          )}
+        </div>
+
+        {renderNavItems({ expanded: isSidebarExpanded, isMobile: false })}
+        {renderSidebarFooter({ expanded: isSidebarExpanded, isMobile: false })}
+      </aside>
+
+      {/* MOBILE SLIDE-OVER DRAWER (< lg) */}
+      {mobileDrawerOpen && (
+        <div className="no-print lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] transition-opacity"
+            onClick={() => setMobileDrawerOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu navigasi Sekolah Binekas"
+            className="relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-slate-200 shadow-2xl flex flex-col"
+          >
+            <div className="grid grid-cols-5 h-1 shrink-0" aria-hidden="true">
+              <div className="bg-[#76BC21]" />
+              <div className="bg-[#F37021]" />
+              <div className="bg-[#E31E24]" />
+              <div className="bg-[#29ABE2]" />
+              <div className="bg-[#0099A8]" />
+            </div>
+
+            <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <BinekasLogo size="sm" showTagline />
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Tutup menu navigasi"
+                className="p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {renderNavItems({ expanded: true, isMobile: true })}
+            {renderSidebarFooter({ expanded: true, isMobile: true })}
+          </div>
+        </div>
+      )}
+
+      {/* MAIN CONTENT WRAPPER */}
+      <div
+        className={`flex-1 min-w-0 flex flex-col transition-all duration-200 ease-out print:pl-0 ${
+          isSidebarExpanded ? 'lg:pl-72' : 'lg:pl-[76px]'
+        }`}
+      >
+        <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200">
+          <div className="h-16 px-4 sm:px-6 lg:px-8 max-w-[1440px] mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Buka menu navigasi"
+                aria-expanded={mobileDrawerOpen}
+                className="lg:hidden p-2 -ml-1 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+              >
+                <Menu className="w-5 h-5" aria-hidden="true" />
+              </button>
+
+              <div className="shrink-0 sm:hidden">
+                <BinekasLogo size="sm" showTagline={false} compact />
+              </div>
+              <div className="shrink-0 hidden sm:block">
+                <BinekasLogo size="sm" showTagline={false} />
+              </div>
+
+              <span className="hidden sm:block h-6 w-px bg-slate-200 shrink-0" aria-hidden="true" />
+
+              <div className="min-w-0">
+                <p className="font-display font-extrabold text-sm sm:text-base text-slate-900 truncate">
+                  {activeMeta.title}
+                </p>
+                <p className="hidden md:block text-xs text-slate-500 truncate">
+                  {activeMeta.subtitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              {activeAcademicYear && (
+                <span className="hidden xl:inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600 tabular-nums">
+                  TA {activeAcademicYear.name} • Sem. {activeAcademicYear.semester}
+                </span>
+              )}
+
+              <div className="hidden md:flex flex-col items-end leading-tight">
+                <span className="text-xs font-bold text-slate-800 max-w-[180px] truncate">
+                  {displayName}
+                </span>
+                <span className="text-[11px] text-slate-500 tabular-nums truncate max-w-[180px]">
+                  {displaySub}
+                </span>
+              </div>
+
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold ${currentRole.badgeClass}`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentRole.dotClass}`}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">{currentRole.label}</span>
+                <span className="sm:hidden">{currentRole.shortLabel}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => handleLogout()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 hover:text-[#B91C1C] hover:border-[#E31E24]/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Keluar</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main
+          id="main-content"
+          className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 print:p-0 print:max-w-none"
+        >
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

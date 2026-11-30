@@ -1,311 +1,530 @@
-import React, { useState, useMemo } from 'react';
-import { Download, Eye, Copy, Check, X } from 'lucide-react';
-import { ALL_CLASSES, CLASS_META } from '../constants/schoolConfig';
-import { copyTextSafe } from '../utils/formatters';
-import { downloadCsvFile } from '../utils/csv';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  FileSpreadsheet,
+  Eye,
+  Copy,
+  Check,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  MessageCircle,
+  CalendarRange,
+  Phone,
+  SearchX,
+  Send,
+  Loader2,
+  Bell
+} from 'lucide-react';
+import { useSchool } from '../context/SchoolContext';
+import { copyTextSafe, getInitials, getWeekStartIso, formatShortDateIndo, formatDateTimeWIB } from '../utils/formatters';
+import { fetchWeeklyReport } from '../services/reportService';
+import { fetchParentNotifications } from '../services/notificationService';
+import { translateSupabaseError } from '../services/errorTranslator';
+import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
 
 /**
- * Modul 4A Flowchart:
- * Weekly Report (Laporan Mingguan ke Orang Tua).
+ * Modul Laporan Mingguan terhubung ke `public.v_weekly_attendance_report`
+ * dan pemicu notifikasi WhatsApp melalui Edge Function `send-parent-notification`.
  */
-export default function WeeklyReportModule({ students, dailyRecords, onNotify }) {
-  const [selectedWeek, setSelectedWeek] = useState(4);
-  const [selectedClass, setSelectedClass] = useState('Semua Kelas');
-  const [previewStudent, setPreviewStudent] = useState(null);
+export default function WeeklyReportModule() {
+  const {
+    students,
+    selectedDate,
+    currentRole,
+    dataVersion,
+    handleSendParentNotification,
+    addToast,
+    setActiveModule
+  } = useSchool();
+
+  const [selectedClass, setSelectedClass] = useState('semua');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [weekStart, setWeekStart] = useState(''); // '' = tampilkan semua pekan yang tersedia atau filter spesifik
+  const [weeklyData, setWeeklyData] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const [previewRow, setPreviewRow] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+  const [sendingKey, setSendingKey] = useState(null);
 
-  const weeklyRows = useMemo(() => {
-    return students
-      .filter((s) => selectedClass === 'Semua Kelas' || s.className === selectedClass)
-      .map((s) => {
-        const base = s.weeklyPrior[selectedWeek] || { H: 5, T: 0, S: 0, I: 0, A: 0 };
-        let H = base.H;
-        let T = base.T;
-        let S = base.S;
-        let I = base.I;
-        let A = base.A;
-        let latestNote = '';
-
-        if (selectedWeek === 4) {
-          const rec = dailyRecords[s.nisn];
-          if (rec) {
-            if (rec.status === 'Hadir') H += 1;
-            else if (rec.status === 'Terlambat') {
-              T += 1;
-              latestNote = `Terlambat ${rec.lateMinutes || 10} menit`;
-            } else if (rec.status === 'Sakit') {
-              S += 1;
-              latestNote = rec.healthNote || 'Sakit';
-            } else if (rec.status === 'Izin') {
-              I += 1;
-              latestNote = rec.note || 'Izin';
-            } else if (rec.status === 'Alfa') {
-              A += 1;
-              latestNote = rec.note || 'Tanpa keterangan';
-            }
-          }
+  useEffect(() => {
+    let active = true;
+    const loadWeekly = async () => {
+      setLoading(true);
+      try {
+        const [wkRows, notifRows] = await Promise.all([
+          fetchWeeklyReport({
+            weekStart: weekStart || null,
+            classId: selectedClass
+          }),
+          currentRole.canSendNotifications ? fetchParentNotifications({ limit: 30 }) : Promise.resolve([])
+        ]);
+        if (active) {
+          setWeeklyData(wkRows);
+          setNotifications(notifRows);
         }
+      } catch (err) {
+        if (active) addToast('error', 'Gagal Memuat Laporan Mingguan', translateSupabaseError(err));
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadWeekly();
+    return () => {
+      active = false;
+    };
+  }, [weekStart, selectedClass, dataVersion, currentRole.canSendNotifications, addToast]);
 
-        const needsAttention = A >= 1 || S >= 2 || T >= 2;
+  useEffect(() => {
+    if (!previewRow) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setPreviewRow(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewRow]);
+
+  const studentLookup = useMemo(() => {
+    const map = {};
+    students.forEach((s) => {
+      map[s.id] = s;
+    });
+    return map;
+  }, [students]);
+
+  const enrichedRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return weeklyData
+      .map((row) => {
+        const st = studentLookup[row.student_id];
+        const primaryParent =
+          st?.student_parents?.find((p) => p.is_primary_contact) || st?.student_parents?.[0];
+        const parentName =
+          primaryParent?.profiles?.full_name || st?.emergency_contact_name || 'Orang Tua / Wali';
+        const parentPhone =
+          primaryParent?.profiles?.phone || st?.emergency_contact_phone || '-';
+        const parentId = primaryParent?.profiles?.id || null;
+        const needsAttention =
+          (row.alpa_count || 0) >= 1 || (row.sakit_count || 0) >= 2 || (row.terlambat_count || 0) >= 2;
+
         return {
-          ...s,
-          weekStats: { H, T, S, I, A },
-          statusPemantauan: needsAttention ? 'Perlu Perhatian' : 'Aman',
-          latestNote
+          ...row,
+          parentName,
+          parentPhone,
+          parentId,
+          statusPemantauan: needsAttention ? 'Perlu Perhatian' : 'Aman'
         };
+      })
+      .filter((row) => {
+        if (!q) return true;
+        return (
+          (row.student_name || '').toLowerCase().includes(q) ||
+          (row.nis || '').toLowerCase().includes(q) ||
+          (row.parentName || '').toLowerCase().includes(q)
+        );
       });
-  }, [students, selectedWeek, selectedClass, dailyRecords]);
+  }, [weeklyData, studentLookup, searchQuery]);
+
+  const summaryStats = useMemo(() => {
+    const total = enrichedRows.length;
+    const attention = enrichedRows.filter((r) => r.statusPemantauan === 'Perlu Perhatian').length;
+    return { total, safe: total - attention, attention };
+  }, [enrichedRows]);
 
   const buildParentReportText = (row) => {
-    const { H, T, S, I, A } = row.weekStats;
-    const wali = CLASS_META[row.className]?.wali || 'Wali Kelas SD Bhinekas';
     return [
       `Yth. ${row.parentName}`,
-      `Orang Tua / Wali dari ananda *${row.name}* (Kelas ${row.className} / ${row.fase})`,
-      ``,
-      `Berikut kami sampaikan *Weekly Report Kehadiran Siswa SD Bhinekas* untuk *Minggu ke-${selectedWeek} (November 2026)*:`,
-      `• Hadir Tepat Waktu : ${H} hari`,
-      `• Terlambat         : ${T} hari`,
-      `• Sakit             : ${S} hari`,
-      `• Izin              : ${I} hari`,
-      `• Tanpa Keterangan  : ${A} hari`,
-      `• Status Pemantauan : ${row.statusPemantauan}`,
-      row.latestNote ? `• Catatan Guru      : ${row.latestNote}` : '',
-      ``,
-      `Terima kasih atas kerja sama Bapak/Ibu dalam mendampingi kedisiplinan dan kesehatan ananda.`,
-      `Hormat kami,`,
-      `${wali} — SD Bhinekas`
+      `Orang Tua / Wali dari ananda *${row.student_name}* (${row.class_name})`,
+      '',
+      `Berikut kami sampaikan *Laporan Kehadiran Mingguan SD Binekas* periode *${formatShortDateIndo(row.week_start)} – ${formatShortDateIndo(row.week_end)}*:`,
+      `• Hadir Tepat Waktu : ${row.hadir_count} hari`,
+      `• Terlambat         : ${row.terlambat_count} hari (${row.total_late_minutes} menit)`,
+      `• Sakit             : ${row.sakit_count} hari`,
+      `• Izin              : ${row.izin_count} hari`,
+      `• Alpa              : ${row.alpa_count} hari`,
+      `• Pulang Awal       : ${row.pulang_awal_count} hari`,
+      `• Persentase Hadir  : ${row.attendance_rate_pct}%`,
+      row.notes_summary ? `• Catatan           : ${row.notes_summary}` : '',
+      '',
+      'Terima kasih atas kerja sama Bapak/Ibu dalam mendampingi kedisiplinan dan kesehatan ananda.',
+      'Salam hangat,',
+      'Sekolah Dasar Binekas'
     ]
-      .filter(Boolean)
+      .filter((line) => line !== undefined && line !== null)
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
       .join('\n');
   };
 
   const handleCopyText = async (row) => {
-    const text = buildParentReportText(row);
-    const ok = await copyTextSafe(text);
+    const ok = await copyTextSafe(buildParentReportText(row));
     if (ok) {
-      setCopiedId(row.id);
+      const key = `${row.student_id}-${row.week_start}`;
+      setCopiedId(key);
       setTimeout(() => setCopiedId(null), 2500);
-      onNotify('success', 'Laporan Disalin', `Teks Weekly Report ${row.name} siap ditempel ke WhatsApp orang tua.`);
+      addToast(
+        'success',
+        'Laporan Disalin',
+        `Teks laporan mingguan ${row.student_name} siap ditempel ke WhatsApp.`
+      );
     }
   };
 
-  const handleExportWeeklyCsv = () => {
-    const headers = [
-      'Minggu',
-      'Fase',
-      'Kelas',
-      'NISN',
-      'Nama Siswa',
-      'Orang Tua',
-      'No HP',
-      'Hadir',
-      'Terlambat',
-      'Sakit',
-      'Izin',
-      'Alfa',
-      'Status Pemantauan'
-    ];
-    const rows = weeklyRows.map((r) => [
-      `Minggu ${selectedWeek}`,
-      r.fase,
-      r.className,
-      r.nisn,
-      r.name,
-      r.parentName,
-      r.parentPhone,
-      r.weekStats.H,
-      r.weekStats.T,
-      r.weekStats.S,
-      r.weekStats.I,
-      r.weekStats.A,
-      r.statusPemantauan
-    ]);
-    downloadCsvFile(`Weekly_Report_Minggu_${selectedWeek}_${selectedClass.replace(/\s+/g, '_')}.csv`, headers, rows);
-    onNotify('success', 'Export Weekly Report Berhasil', `File Weekly Report Minggu ke-${selectedWeek} telah diunduh.`);
+  const handleSendWhatsApp = async (row) => {
+    const key = `${row.student_id}-${row.week_start}`;
+    setSendingKey(key);
+    await handleSendParentNotification({
+      student_id: row.student_id,
+      parent_id: row.parentId,
+      notification_type: 'weekly_report',
+      channel: 'whatsapp',
+      recipient_phone: row.parentPhone !== '-' ? row.parentPhone : null,
+      title: `Laporan Mingguan — ${row.student_name} (${row.class_name})`,
+      message_body: buildParentReportText(row),
+      metadata: {
+        week_start: row.week_start,
+        week_end: row.week_end,
+        attendance_rate_pct: row.attendance_rate_pct
+      }
+    });
+    setSendingKey(null);
   };
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-50 text-sky-700 border border-sky-200">
-            Tahap 4A Flowchart
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/35">
+            <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Komunikasi Orang Tua</span>
           </span>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-800 mt-1">
-            Weekly Report (Laporan Mingguan ke Orang Tua)
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B] mt-2">
+            Laporan Kehadiran Mingguan &amp; Notifikasi WhatsApp
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Pemantauan kehadiran siswa secara berkala setiap pekan untuk disampaikan kepada wali murid.
+          <p className="text-xs sm:text-sm text-[#334155] mt-1">
+            Ringkasan kehadiran mingguan siswa untuk pemantauan wali kelas dan pengiriman langsung ke orang tua.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex bg-slate-100 p-1 rounded-xl">
-            {[1, 2, 3, 4].map((wk) => (
-              <button
-                key={wk}
-                type="button"
-                onClick={() => setSelectedWeek(wk)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  selectedWeek === wk ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-800'
-                }`}
-              >
-                Minggu {wk}
-              </button>
-            ))}
-          </div>
-
-          <select
-            value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+          <button
+            type="button"
+            onClick={() => setWeekStart('')}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              weekStart === ''
+                ? 'bg-[#0099A8] text-white border-[#0099A8]'
+                : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
           >
-            <option value="Semua Kelas">Semua Kelas</option>
-            {ALL_CLASSES.map((cls) => (
-              <option key={cls} value={cls}>
-                Kelas {cls}
-              </option>
-            ))}
-          </select>
+            Semua Pekan
+          </button>
+          <button
+            type="button"
+            onClick={() => setWeekStart(getWeekStartIso(selectedDate))}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              weekStart === getWeekStartIso(selectedDate)
+                ? 'bg-[#0099A8] text-white border-[#0099A8]'
+                : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Pekan Tanggal Terpilih
+          </button>
 
           <button
             type="button"
-            onClick={handleExportWeeklyCsv}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition cursor-pointer"
+            onClick={() => setActiveModule('export_csv')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#0099A8]/35 bg-[#0099A8]/10 hover:bg-[#0099A8]/16 text-[#006F7A] font-bold text-xs transition cursor-pointer"
           >
-            <Download className="w-4 h-4" />
-            <span>Export CSV Weekly Report</span>
+            <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+            <span>Export CSV</span>
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        {weeklyRows.map((row) => {
-          const isAlert = row.statusPemantauan === 'Perlu Perhatian';
-          return (
-            <div
-              key={row.id}
-              className={`bg-white rounded-2xl p-4 border shadow-xs flex flex-col justify-between gap-3 ${
-                isAlert ? 'border-amber-200' : 'border-slate-200/80'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-extrabold text-slate-800 text-sm">{row.name}</h3>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                      Kelas {row.className}
+      <ClassSearchFilterBar
+        selectedClass={selectedClass}
+        onClassChange={setSelectedClass}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari nama siswa, NIS, atau orang tua..."
+        totalCount={weeklyData.length}
+        filteredCount={enrichedRows.length}
+        extraControls={
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#76BC21]/15 text-[#3F6B0B] border border-[#76BC21]/35">
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{summaryStats.safe} Aman</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#F37021]/15 text-[#B54708] border border-[#F37021]/35">
+              <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{summaryStats.attention} Perlu Perhatian</span>
+            </span>
+          </div>
+        }
+      />
+
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 flex flex-col items-center gap-2 text-slate-500">
+          <Loader2 className="w-6 h-6 animate-spin text-[#0099A8]" aria-hidden="true" />
+          <p className="text-sm font-semibold">Memuat laporan mingguan dari Supabase...</p>
+        </div>
+      ) : enrichedRows.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+          <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-500 mx-auto flex items-center justify-center">
+            <SearchX className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <p className="font-display font-bold text-[#1E293B]">
+            Tidak ada laporan mingguan pada filter saat ini
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {enrichedRows.map((row) => {
+            const rowKey = `${row.student_id}-${row.week_start}`;
+            const isAlert = row.statusPemantauan === 'Perlu Perhatian';
+            return (
+              <div
+                key={rowKey}
+                className={`bg-white rounded-2xl p-4 sm:p-5 border flex flex-col justify-between gap-3.5 transition ${
+                  isAlert ? 'border-[#F37021]/45' : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-full shrink-0 bg-[#0099A8]/12 text-[#006F7A] flex items-center justify-center text-xs font-extrabold">
+                      {getInitials(row.student_name)}
                     </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="font-display font-extrabold text-[#1E293B] text-sm sm:text-base">
+                          {row.student_name}
+                        </h2>
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/30">
+                          {row.class_name}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#334155] mt-0.5 truncate">
+                        Wali: <strong className="text-[#1E293B]">{row.parentName}</strong>{' '}
+                        <span className="text-slate-500 tabular-nums">({row.parentPhone})</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                        Periode: {formatShortDateIndo(row.week_start)} – {formatShortDateIndo(row.week_end)} ({row.attendance_rate_pct}%)
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Wali Murid: <strong className="text-slate-700">{row.parentName}</strong> ({row.parentPhone})
-                  </p>
+
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 border ${
+                      isAlert
+                        ? 'bg-[#F37021]/15 text-[#B54708] border-[#F37021]/35'
+                        : 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35'
+                    }`}
+                  >
+                    {row.statusPemantauan}
+                  </span>
                 </div>
 
+                <div className="grid grid-cols-6 gap-1.5 text-center tabular-nums">
+                  {[
+                    { k: 'Hadir', v: row.hadir_count, cls: 'text-[#3F6B0B] bg-[#76BC21]/12 border-[#76BC21]/25' },
+                    { k: 'Telat', v: row.terlambat_count, cls: 'text-[#B54708] bg-[#F37021]/12 border-[#F37021]/25' },
+                    { k: 'Sakit', v: row.sakit_count, cls: 'text-[#B91C1C] bg-[#E31E24]/10 border-[#E31E24]/20' },
+                    { k: 'Izin', v: row.izin_count, cls: 'text-[#0369A1] bg-[#29ABE2]/12 border-[#29ABE2]/25' },
+                    { k: 'Alpa', v: row.alpa_count, cls: 'text-[#991B1B] bg-rose-50 border-rose-200' },
+                    { k: 'Pulang', v: row.pulang_awal_count, cls: 'text-[#006F7A] bg-[#0099A8]/10 border-[#0099A8]/25' }
+                  ].map((box) => (
+                    <div key={box.k} className={`rounded-xl border py-2 px-1 ${box.cls}`}>
+                      <p className="text-[10px] font-bold opacity-90">{box.k}</p>
+                      <p className="font-display text-sm sm:text-base font-extrabold mt-0.5">{box.v}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                  <span className="text-xs text-slate-500 truncate max-w-[210px]">
+                    {row.notes_summary || 'Tidak ada catatan khusus'}
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewRow(row)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Pratinjau</span>
+                    </button>
+
+                    {currentRole.canSendNotifications && (
+                      <button
+                        type="button"
+                        disabled={sendingKey === rowKey}
+                        onClick={() => handleSendWhatsApp(row)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#76BC21] hover:bg-[#65A31B] disabled:opacity-60 text-white font-bold text-xs transition cursor-pointer"
+                      >
+                        {sendingKey === rowKey ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>Kirim WA</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Riwayat Notifikasi Orang Tua Terbaru */}
+      {currentRole.canSendNotifications && notifications.length > 0 && (
+        <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+              <h2 className="font-display font-extrabold text-[#1E293B] text-base">
+                Riwayat Pengiriman Notifikasi Orang Tua
+              </h2>
+            </div>
+            <span className="text-xs font-bold text-slate-500 tabular-nums">
+              {notifications.length} catatan terbaru
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {notifications.slice(0, 8).map((n) => (
+              <div key={n.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#1E293B]">{n.title}</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#29ABE2]/15 text-[#0369A1]">
+                      {n.channel?.toUpperCase()}
+                    </span>
+                    <span className="text-slate-500 tabular-nums">{n.recipient_phone || '-'}</span>
+                  </div>
+                  <p className="text-slate-500 truncate max-w-2xl">{n.message_body}</p>
+                  <p className="text-[11px] text-slate-400 tabular-nums">
+                    Dipicu oleh: {n.actor?.full_name || 'Sistem'} • {formatDateTimeWIB(n.sent_at || n.created_at)}
+                  </p>
+                </div>
                 <span
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 border ${
-                    isAlert
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border self-start sm:self-center ${
+                    n.status === 'failed'
+                      ? 'bg-[#E31E24]/12 text-[#B91C1C] border-[#E31E24]/30'
+                      : n.status === 'pending'
+                      ? 'bg-[#F37021]/15 text-[#B54708] border-[#F37021]/35'
+                      : 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35'
                   }`}
                 >
-                  {row.statusPemantauan}
+                  {n.status === 'delivered'
+                    ? 'Terkirim (Delivered)'
+                    : n.status === 'sent'
+                    ? 'Terkirim'
+                    : n.status === 'failed'
+                    ? 'Gagal'
+                    : 'Menunggu'}
                 </span>
               </div>
+            ))}
+          </div>
+        </section>
+      )}
 
-              <div className="grid grid-cols-5 gap-1.5 text-center">
-                {[
-                  { k: 'Hadir', v: row.weekStats.H, cls: 'text-emerald-700 bg-emerald-50/70' },
-                  { k: 'Telat', v: row.weekStats.T, cls: 'text-amber-700 bg-amber-50/70' },
-                  { k: 'Sakit', v: row.weekStats.S, cls: 'text-orange-700 bg-orange-50/70' },
-                  { k: 'Izin', v: row.weekStats.I, cls: 'text-sky-700 bg-sky-50/70' },
-                  { k: 'Alfa', v: row.weekStats.A, cls: 'text-rose-700 bg-rose-50/70' }
-                ].map((box) => (
-                  <div key={box.k} className={`rounded-xl py-1.5 px-1 ${box.cls}`}>
-                    <p className="text-[10px] font-semibold opacity-80">{box.k}</p>
-                    <p className="text-sm font-extrabold">{box.v}</p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                <span className="text-[11px] text-slate-400 truncate">
-                  {row.latestNote ? `Catatan: ${row.latestNote}` : `Periode Minggu ke-${selectedWeek}`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPreviewStudent(row)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs shrink-0 transition cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Pratinjau & Salin Laporan</span>
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {previewStudent && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden">
-            <div className="px-6 py-4 bg-indigo-600 text-white flex items-center justify-between">
+      {/* Modal Pratinjau Pesan */}
+      {previewRow && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPreviewRow(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="weekly-modal-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-lg max-w-lg w-full overflow-hidden"
+          >
+            <div className="px-6 py-4 bg-[#0099A8] text-white flex items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-200">
-                  Weekly Report — Minggu ke-{selectedWeek}
+                <p className="text-[11px] font-bold uppercase tracking-wider text-white/85 tabular-nums">
+                  {formatShortDateIndo(previewRow.week_start)} – {formatShortDateIndo(previewRow.week_end)}
                 </p>
-                <h3 className="font-extrabold text-base">Kartu Ringkasan Laporan Orang Tua</h3>
+                <h2 id="weekly-modal-title" className="font-display font-extrabold text-base sm:text-lg">
+                  Pratinjau Pesan Orang Tua
+                </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setPreviewStudent(null)}
-                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer"
+                aria-label="Tutup jendela pratinjau"
+                onClick={() => setPreviewRow(null)}
+                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3 bg-[#F8FAFC] p-3.5 rounded-xl border border-slate-200">
                 <div>
-                  <p className="font-bold text-slate-800">{previewStudent.parentName}</p>
-                  <p className="text-slate-500 font-mono">{previewStudent.parentPhone}</p>
+                  <p className="text-xs sm:text-sm font-bold text-[#1E293B]">{previewRow.parentName}</p>
+                  <p className="text-xs text-slate-500 inline-flex items-center gap-1.5 mt-0.5 tabular-nums">
+                    <Phone className="w-3.5 h-3.5 text-[#0099A8]" aria-hidden="true" />
+                    <span>{previewRow.parentPhone}</span>
+                  </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full font-bold bg-indigo-50 text-indigo-700">
-                  Kelas {previewStudent.className}
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/30">
+                  {previewRow.class_name}
                 </span>
               </div>
 
-              <pre className="whitespace-pre-wrap font-sans text-xs sm:text-sm text-slate-700 bg-emerald-50/40 border border-emerald-200/80 rounded-2xl p-4 leading-relaxed max-h-72 overflow-y-auto">
-                {buildParentReportText(previewStudent)}
-              </pre>
+              <div className="bg-[#76BC21]/8 border border-[#76BC21]/30 rounded-2xl p-4 space-y-2 max-h-72 overflow-y-auto text-xs sm:text-sm text-[#1E293B] leading-relaxed whitespace-pre-line">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#3F6B0B] pb-2 border-b border-[#76BC21]/20">
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>Pratinjau Pesan WhatsApp</span>
+                </div>
+                {buildParentReportText(previewRow)}
+              </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setPreviewStudent(null)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  onClick={() => setPreviewRow(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Tutup
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleCopyText(previewStudent)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                  onClick={() => handleCopyText(previewRow)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
                 >
-                  {copiedId === previewStudent.id ? (
+                  {copiedId === `${previewRow.student_id}-${previewRow.week_start}` ? (
                     <>
-                      <Check className="w-4 h-4" />
+                      <Check className="w-4 h-4" aria-hidden="true" />
                       <span>Tersalin!</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-4 h-4" />
-                      <span>Salin Teks untuk Orang Tua</span>
+                      <Copy className="w-4 h-4" aria-hidden="true" />
+                      <span>Salin Teks</span>
                     </>
                   )}
                 </button>
+                {currentRole.canSendNotifications && (
+                  <button
+                    type="button"
+                    disabled={sendingKey === `${previewRow.student_id}-${previewRow.week_start}`}
+                    onClick={async () => {
+                      await handleSendWhatsApp(previewRow);
+                      setPreviewRow(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#76BC21] hover:bg-[#65A31B] text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    <span>Kirim via WhatsApp</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

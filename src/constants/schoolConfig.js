@@ -1,147 +1,393 @@
 /**
- * Konfigurasi RBAC, Fase Kurikulum, Status Kehadiran, dan Menu Navigasi.
- * Kebijakan Akses Terbatas (3 Komponen Rapor/Report):
- * Hanya UKS, Manajemen Sekolah, Admin Sekolah, dan IT yang diizinkan mengakses
- * data Kualitas Kesehatan, Keterlambatan, dan Laporan Dinas.
+ * Konfigurasi RBAC 7 Peran Produksi Supabase, Enum Status Kehadiran,
+ * Status UKS, dan Pemetaan Fase Kurikulum Merdeka Sekolah Binekas.
  */
+
 export const ROLES = [
   {
-    id: 'guru',
-    label: 'Guru / Wali Kelas',
-    shortLabel: 'Guru',
-    userName: 'Ibu Siti Aminah, S.Pd',
-    unit: 'Wali Kelas Fase B (4A)',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
-    dotClass: 'bg-slate-500',
-    canAccessRestricted: false,
+    id: 'admin_it',
+    label: 'Tim IT Sekolah',
+    shortLabel: 'Admin IT',
+    unit: 'IT & Pengelola Akun Sistem',
+    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+    dotClass: 'bg-[#0099A8]',
+    canAccessAttendance: true,
     canEditAttendance: true,
-    canImportCsv: false,
-    canEditUksFollowUp: false,
+    canCorrectAttendance: true,
+    canImportCsv: true,
+    canImportStudents: true,
+    canScanQr: true,
+    canAccessMonthly: true,
+    canAccessWeekly: true,
+    canAccessRaport: true,
+    canAccessLateAlerts: true,
+    canAccessHealth: true,
+    canEditUksFollowUp: true,
+    canSendNotifications: true,
+    canViewAuditLogs: true,
+    canManageUsers: true,
+    isParentPortal: false,
+    defaultModule: 'teachers',
     description:
-      'Akses standar untuk input absensi harian per fase/kelas, rekap bulanan, dan Weekly Report orang tua. Tidak memiliki akses ke 3 komponen terbatas Rapor/Report.'
+      'Akses penuh seluruh modul aplikasi, manajemen akun pengguna 7 peran, penugasan wali kelas, serta audit log koreksi.'
   },
   {
-    id: 'uks',
-    label: 'UKS',
-    shortLabel: 'UKS',
-    userName: 'Ns. Rina Kartika, S.Kep',
-    unit: 'Unit Kesehatan Sekolah',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    dotClass: 'bg-emerald-500',
-    canAccessRestricted: true,
-    canEditAttendance: false,
-    canImportCsv: false,
+    id: 'admin_tu',
+    label: 'Admin TU / Operator',
+    shortLabel: 'Admin TU',
+    unit: 'Tata Usaha & Operator Sekolah',
+    badgeClass: 'bg-[#F37021]/14 text-[#B54708] border-[#F37021]/35',
+    dotClass: 'bg-[#F37021]',
+    canAccessAttendance: true,
+    canEditAttendance: true,
+    canCorrectAttendance: true,
+    canImportCsv: true,
+    canImportStudents: true,
+    canScanQr: true,
+    canAccessMonthly: true,
+    canAccessWeekly: true,
+    canAccessRaport: true,
+    canAccessLateAlerts: true,
+    canAccessHealth: true,
     canEditUksFollowUp: true,
+    canSendNotifications: true,
+    canViewAuditLogs: true,
+    canManageUsers: false,
+    isParentPortal: false,
+    defaultModule: 'absensi_harian',
     description:
-      'Termasuk kelompok akses terbatas dengan fokus utama pengelolaan & tindak lanjut data Kualitas Kesehatan siswa serta pemantauan laporan terkait.'
+      'Mengelola master data siswa (impor CSV), pencatatan & koreksi absensi seluruh kelas, laporan dinas, serta notifikasi orang tua.'
   },
   {
     id: 'manajemen',
     label: 'Manajemen Sekolah',
     shortLabel: 'Manajemen',
-    userName: 'Drs. Hendra Wijaya',
     unit: 'Kepala Sekolah & Wakasek',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    dotClass: 'bg-indigo-600',
-    canAccessRestricted: true,
-    canEditAttendance: true,
-    canImportCsv: true,
+    badgeClass: 'bg-[#0099A8]/12 text-[#006F7A] border-[#0099A8]/35',
+    dotClass: 'bg-[#0099A8]',
+    canAccessAttendance: true,
+    canEditAttendance: false,
+    canCorrectAttendance: true,
+    canImportCsv: false,
+    canImportStudents: false,
+    canScanQr: false,
+    canAccessMonthly: true,
+    canAccessWeekly: true,
+    canAccessRaport: true,
+    canAccessLateAlerts: true,
+    canAccessHealth: true,
     canEditUksFollowUp: true,
+    canSendNotifications: true,
+    canViewAuditLogs: true,
+    canManageUsers: false,
+    isParentPortal: false,
+    defaultModule: 'rekap_bulanan',
     description:
-      'Akses penuh seluruh rekapitulasi bulanan, Weekly Report, serta 3 komponen terbatas Rapor/Report untuk evaluasi & pelaporan Dinas Pendidikan.'
+      'Memantau rekap seluruh kelas, peringatan siswa terlambat >= 3x, laporan dinas, koreksi/approval absensi, dan audit log.'
   },
   {
-    id: 'admin',
-    label: 'Admin Sekolah',
-    shortLabel: 'Admin',
-    userName: 'Bapak Restu Pratama (PIC)',
-    unit: 'Tata Usaha & Operator',
+    id: 'tim_kelas',
+    label: 'Tim Kelas / Wali Kelas',
+    shortLabel: 'Tim Kelas',
+    unit: 'Wali Kelas & Guru Pendamping',
+    badgeClass: 'bg-[#29ABE2]/12 text-[#0369A1] border-[#29ABE2]/35',
+    dotClass: 'bg-[#29ABE2]',
+    canAccessAttendance: true,
+    canEditAttendance: true,
+    canCorrectAttendance: true,
+    canImportCsv: false,
+    canImportStudents: false,
+    canScanQr: true,
+    canAccessMonthly: true,
+    canAccessWeekly: true,
+    canAccessRaport: true,
+    canAccessLateAlerts: true,
+    canAccessHealth: true,
+    canEditUksFollowUp: true,
+    canSendNotifications: true,
+    canViewAuditLogs: true,
+    canManageUsers: false,
+    isParentPortal: false,
+    defaultModule: 'absensi_harian',
+    description:
+      'Mencatat & mengoreksi absensi (manual/QR), memantau rekap bulanan, dan mengirim laporan mingguan khusus untuk kelas yang diampu.'
+  },
+  {
+    id: 'keuangan',
+    label: 'Bagian Keuangan',
+    shortLabel: 'Keuangan',
+    unit: 'Administrasi Keuangan Sekolah',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
     dotClass: 'bg-amber-500',
-    canAccessRestricted: true,
-    canEditAttendance: true,
-    canImportCsv: true,
-    canEditUksFollowUp: true,
+    canAccessAttendance: true,
+    canEditAttendance: false,
+    canCorrectAttendance: true,
+    canImportCsv: false,
+    canImportStudents: false,
+    canScanQr: false,
+    canAccessMonthly: true,
+    canAccessWeekly: true,
+    canAccessRaport: true,
+    canAccessLateAlerts: false,
+    canAccessHealth: false,
+    canEditUksFollowUp: false,
+    canSendNotifications: true,
+    canViewAuditLogs: true,
+    canManageUsers: false,
+    isParentPortal: false,
+    defaultModule: 'weekly_report',
     description:
-      'Akses penuh operasional aplikasi, input massal / Import-Export CSV, manajemen administrasi rapor, dan 3 komponen akses terbatas.'
+      'Memantau kehadiran seluruh kelas, melakukan koreksi tertentu dengan alasan tercatat, dan memicu notifikasi WhatsApp orang tua.'
   },
   {
-    id: 'it',
-    label: 'IT',
-    shortLabel: 'IT',
-    userName: 'Tim IT Telkom University',
-    unit: 'Dukungan Sistem & Keamanan',
-    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
-    dotClass: 'bg-violet-600',
-    canAccessRestricted: true,
-    canEditAttendance: true,
-    canImportCsv: true,
+    id: 'uks',
+    label: 'Petugas UKS',
+    shortLabel: 'UKS',
+    unit: 'Unit Kesehatan Sekolah',
+    badgeClass: 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35',
+    dotClass: 'bg-[#76BC21]',
+    canAccessAttendance: false,
+    canEditAttendance: false,
+    canCorrectAttendance: false,
+    canImportCsv: false,
+    canImportStudents: false,
+    canScanQr: false,
+    canAccessMonthly: false,
+    canAccessWeekly: false,
+    canAccessRaport: true,
+    canAccessLateAlerts: false,
+    canAccessHealth: true,
     canEditUksFollowUp: true,
+    canSendNotifications: false,
+    canViewAuditLogs: false,
+    canManageUsers: false,
+    isParentPortal: false,
+    defaultModule: 'rapor_report',
     description:
-      'Akses penuh seluruh modul aplikasi, audit matriks Role-Based Access Control (RBAC), dan inspeksi kontrak API / Inertia Routes Laravel.'
+      'Memantau data siswa sakit dan memperbarui catatan kesehatan serta status tindak lanjut penanganan UKS.'
+  },
+  {
+    id: 'orang_tua',
+    label: 'Orang Tua / Wali',
+    shortLabel: 'Orang Tua',
+    unit: 'Portal Keluarga Sekolah Binekas',
+    badgeClass: 'bg-[#0099A8]/10 text-[#006F7A] border-[#0099A8]/30',
+    dotClass: 'bg-[#0099A8]',
+    canAccessAttendance: false,
+    canEditAttendance: false,
+    canCorrectAttendance: false,
+    canImportCsv: false,
+    canImportStudents: false,
+    canScanQr: false,
+    canAccessMonthly: false,
+    canAccessWeekly: false,
+    canAccessRaport: false,
+    canAccessLateAlerts: false,
+    canAccessHealth: false,
+    canEditUksFollowUp: false,
+    canSendNotifications: false,
+    canViewAuditLogs: false,
+    canManageUsers: false,
+    isParentPortal: true,
+    defaultModule: 'parent_portal',
+    description:
+      'Portal orang tua untuk memantau profil, riwayat kehadiran harian, laporan mingguan, dan notifikasi ananda.'
   }
 ];
 
-export const FASE_CONFIG = [
-  { id: 'Fase A', label: 'Fase A (Kelas 1–2)', classes: ['1A', '2A'], color: 'emerald' },
-  { id: 'Fase B', label: 'Fase B (Kelas 3–4)', classes: ['3A', '4A'], color: 'indigo' },
-  { id: 'Fase C', label: 'Fase C (Kelas 5–6)', classes: ['5A', '6A'], color: 'sky' }
+export const ROLE_MAP = Object.fromEntries(ROLES.map((r) => [r.id, r]));
+
+export function getRoleConfig(roleId) {
+  return ROLE_MAP[roleId] || ROLE_MAP.orang_tua;
+}
+
+/**
+ * Daftar akun uji pilot Kelas 5 Binangkit dari supabase/seed.sql
+ * untuk membantu pengisian cepat saat pengujian lokal/staging.
+ */
+export const PILOT_ACCOUNTS = [
+  { roleId: 'tim_kelas', email: 'wali.5binangkit@binekas.sch.id', name: 'Ibu Wahyu Lestari, S.Pd', note: 'Wali Kelas 5 Binangkit' },
+  { roleId: 'admin_tu', email: 'admin.tu@binekas.sch.id', name: 'Bapak Restu Pratama', note: 'Operator TU' },
+  { roleId: 'manajemen', email: 'manajemen@binekas.sch.id', name: 'Drs. Hendra Wijaya', note: 'Manajemen Sekolah' },
+  { roleId: 'uks', email: 'uks@binekas.sch.id', name: 'Ns. Rina Kartika, S.Kep', note: 'Petugas UKS' },
+  { roleId: 'keuangan', email: 'keuangan@binekas.sch.id', name: 'Ibu Maya Kusuma, S.E', note: 'Keuangan & Notifikasi WA' },
+  { roleId: 'orang_tua', email: 'ortu.rafli@binekas.sch.id', name: 'Bapak Teguh Mahendra', note: 'Orang Tua Rafli' },
+  { roleId: 'orang_tua', email: 'ortu.cantika@binekas.sch.id', name: 'Ibu Wulan Maharani', note: 'Orang Tua Cantika' },
+  { roleId: 'admin_it', email: 'admin.it@binekas.sch.id', name: 'Tim IT Sekolah Binekas', note: 'Admin IT' }
 ];
 
-export const ALL_CLASSES = ['1A', '2A', '3A', '4A', '5A', '6A'];
-
-export const CLASS_META = {
-  '1A': { fase: 'Fase A', wali: 'Ibu Ratna Sari, S.Pd' },
-  '2A': { fase: 'Fase A', wali: 'Ibu Dewi Anggraeni, S.Pd' },
-  '3A': { fase: 'Fase B', wali: 'Bapak Agus Santoso, S.Pd' },
-  '4A': { fase: 'Fase B', wali: 'Ibu Siti Aminah, S.Pd' },
-  '5A': { fase: 'Fase C', wali: 'Ibu Wahyu Lestari, S.Pd' },
-  '6A': { fase: 'Fase C', wali: 'Bapak Dedi Kurniawan, S.Pd' }
-};
-
-export const MONTH_OPTIONS = [
-  { id: '2026-11', label: 'November 2026', effectiveDays: 20 },
-  { id: '2026-10', label: 'Oktober 2026', effectiveDays: 22 },
-  { id: '2026-09', label: 'September 2026', effectiveDays: 21 }
+/**
+ * Pemetaan ENUM public.academic_phase
+ */
+export const PHASE_OPTIONS = [
+  { id: 'paud', label: 'PAUD / TK', shortLabel: 'PAUD', color: 'lime' },
+  { id: 'fase_a', label: 'Fase A (Kelas 1–2)', shortLabel: 'Fase A', color: 'lime' },
+  { id: 'fase_b', label: 'Fase B (Kelas 3–4)', shortLabel: 'Fase B', color: 'teal' },
+  { id: 'fase_c', label: 'Fase C (Kelas 5–6)', shortLabel: 'Fase C', color: 'sky' },
+  { id: 'fase_d', label: 'Fase D (Kelas 7–9)', shortLabel: 'Fase D', color: 'teal' }
 ];
 
-export const STATUS_OPTIONS = ['Hadir', 'Terlambat', 'Sakit', 'Izin', 'Alfa'];
+export const PHASE_LABELS = Object.fromEntries(PHASE_OPTIONS.map((p) => [p.id, p.label]));
+export const PHASE_SHORT_LABELS = Object.fromEntries(PHASE_OPTIONS.map((p) => [p.id, p.shortLabel]));
+
+export function formatPhaseLabel(phase) {
+  return PHASE_LABELS[phase] || phase || '-';
+}
+
+/**
+ * Pemetaan ENUM public.attendance_status:
+ * hadir | terlambat | sakit | izin | alpa | pulang_awal
+ */
+export const STATUS_OPTIONS = ['hadir', 'terlambat', 'sakit', 'izin', 'alpa', 'pulang_awal'];
 
 export const STATUS_STYLE = {
-  Hadir: {
+  hadir: {
+    value: 'hadir',
+    label: 'Hadir',
+    shortLabel: 'Hadir',
     code: 'H',
-    active: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
-    idle: 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700',
-    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200'
+    active: 'bg-[#76BC21] text-white border-[#76BC21] shadow-xs',
+    idle: 'bg-white text-slate-600 border-slate-200 hover:border-[#76BC21] hover:bg-[#76BC21]/10 hover:text-[#3F6B0B]',
+    badge: 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35'
   },
-  Terlambat: {
+  terlambat: {
+    value: 'terlambat',
+    label: 'Terlambat',
+    shortLabel: 'Telat',
     code: 'T',
-    active: 'bg-amber-500 text-white border-amber-500 shadow-xs',
-    idle: 'bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700',
-    badge: 'bg-amber-50 text-amber-700 border-amber-200'
+    active: 'bg-[#F37021] text-white border-[#F37021] shadow-xs',
+    idle: 'bg-white text-slate-600 border-slate-200 hover:border-[#F37021] hover:bg-[#F37021]/10 hover:text-[#B54708]',
+    badge: 'bg-[#F37021]/15 text-[#B54708] border-[#F37021]/35'
   },
-  Sakit: {
+  sakit: {
+    value: 'sakit',
+    label: 'Sakit',
+    shortLabel: 'Sakit',
     code: 'S',
-    active: 'bg-orange-500 text-white border-orange-500 shadow-xs',
-    idle: 'bg-white text-slate-600 border-slate-200 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700',
-    badge: 'bg-orange-50 text-orange-700 border-orange-200'
+    active: 'bg-[#E31E24] text-white border-[#E31E24] shadow-xs',
+    idle: 'bg-white text-slate-600 border-slate-200 hover:border-[#E31E24] hover:bg-[#E31E24]/10 hover:text-[#B91C1C]',
+    badge: 'bg-[#E31E24]/12 text-[#B91C1C] border-[#E31E24]/30'
   },
-  Izin: {
+  izin: {
+    value: 'izin',
+    label: 'Izin',
+    shortLabel: 'Izin',
     code: 'I',
-    active: 'bg-sky-600 text-white border-sky-600 shadow-xs',
-    idle: 'bg-white text-slate-600 border-slate-200 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700',
-    badge: 'bg-sky-50 text-sky-700 border-sky-200'
+    active: 'bg-[#29ABE2] text-white border-[#29ABE2] shadow-xs',
+    idle: 'bg-white text-slate-600 border-slate-200 hover:border-[#29ABE2] hover:bg-[#29ABE2]/10 hover:text-[#0369A1]',
+    badge: 'bg-[#29ABE2]/15 text-[#0369A1] border-[#29ABE2]/35'
   },
-  Alfa: {
+  alpa: {
+    value: 'alpa',
+    label: 'Alpa',
+    shortLabel: 'Alpa',
     code: 'A',
-    active: 'bg-rose-600 text-white border-rose-600 shadow-xs',
-    idle: 'bg-white text-slate-600 border-slate-200 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700',
-    badge: 'bg-rose-50 text-rose-700 border-rose-200'
+    active: 'bg-[#B91C1C] text-white border-[#B91C1C] shadow-xs',
+    idle: 'bg-white text-slate-600 border-slate-200 hover:border-[#E31E24] hover:bg-[#E31E24]/10 hover:text-[#991B1B]',
+    badge: 'bg-rose-50 text-[#991B1B] border-rose-200'
   },
-  'Belum Diabsen': {
+  pulang_awal: {
+    value: 'pulang_awal',
+    label: 'Pulang Awal',
+    shortLabel: 'Pulang',
+    code: 'P',
+    active: 'bg-[#0099A8] text-white border-[#0099A8] shadow-xs',
+    idle: 'bg-white text-slate-600 border-slate-200 hover:border-[#0099A8] hover:bg-[#0099A8]/10 hover:text-[#006F7A]',
+    badge: 'bg-[#0099A8]/12 text-[#006F7A] border-[#0099A8]/35'
+  },
+  belum_diabsen: {
+    value: 'belum_diabsen',
+    label: 'Belum Diabsen',
+    shortLabel: 'Belum',
     code: '-',
     active: 'bg-slate-600 text-white border-slate-600',
     idle: 'bg-slate-50 text-slate-500 border-slate-200',
-    badge: 'bg-slate-100 text-slate-500 border-slate-200'
+    badge: 'bg-slate-100 text-slate-600 border-slate-200'
   }
 };
+
+/**
+ * Menormalkan input status UI atau CSV (misalnya "Alfa", "Pulang Awal", "hadir")
+ * ke nilai ENUM public.attendance_status pada PostgreSQL.
+ */
+export function normalizeAttendanceStatus(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_');
+
+  if (!clean) return null;
+  if (clean === 'hadir' || clean === 'h') return 'hadir';
+  if (clean === 'terlambat' || clean === 'telat' || clean === 't') return 'terlambat';
+  if (clean === 'sakit' || clean === 's') return 'sakit';
+  if (clean === 'izin' || clean === 'i') return 'izin';
+  if (clean === 'alpa' || clean === 'alfa' || clean === 'a') return 'alpa';
+  if (clean === 'pulang_awal' || clean === 'pulangawal' || clean === 'izin_setengah_hari' || clean === 'p') {
+    return 'pulang_awal';
+  }
+  return null;
+}
+
+export function getStatusMeta(status) {
+  if (!status) return STATUS_STYLE.belum_diabsen;
+  const key = normalizeAttendanceStatus(status) || status;
+  return STATUS_STYLE[key] || STATUS_STYLE.belum_diabsen;
+}
+
+/**
+ * Pemetaan ENUM public.uks_followup_status:
+ * tidak_perlu | perlu_pemantauan | dalam_penanganan | sudah_ditangani
+ */
+export const UKS_STATUS_OPTIONS = [
+  'perlu_pemantauan',
+  'dalam_penanganan',
+  'sudah_ditangani',
+  'tidak_perlu'
+];
+
+export const UKS_STATUS_META = {
+  tidak_perlu: {
+    value: 'tidak_perlu',
+    label: 'Tidak Perlu',
+    badgeClass: 'bg-slate-100 text-slate-600 border-slate-200'
+  },
+  perlu_pemantauan: {
+    value: 'perlu_pemantauan',
+    label: 'Perlu Pemantauan',
+    badgeClass: 'bg-[#F37021]/15 text-[#B54708] border-[#F37021]/35'
+  },
+  dalam_penanganan: {
+    value: 'dalam_penanganan',
+    label: 'Dalam Penanganan UKS',
+    badgeClass: 'bg-[#E31E24]/12 text-[#B91C1C] border-[#E31E24]/30'
+  },
+  sudah_ditangani: {
+    value: 'sudah_ditangani',
+    label: 'Sudah Ditangani',
+    badgeClass: 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35'
+  }
+};
+
+export function getUksStatusMeta(status) {
+  return UKS_STATUS_META[status] || UKS_STATUS_META.tidak_perlu;
+}
+
+export const INPUT_METHOD_LABELS = {
+  manual: 'Input Manual',
+  qr_code: 'Scan QR Code'
+};
+
+export function getRecentMonthOptions(count = 6) {
+  const result = [];
+  const now = new Date();
+  for (let i = 0; i < count; i++) {
+    const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const id = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    const label = new Intl.DateTimeFormat('id-ID', {
+      month: 'long',
+      year: 'numeric'
+    }).format(dt);
+    result.push({ id, label });
+  }
+  return result;
+}

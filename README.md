@@ -1,114 +1,107 @@
-# SiHadir SD Bhinekas — Sistem Digitalisasi Absensi Sekolah (Frontend Skeleton)
+# Sistem Absensi Digital Siswa Sekolah Binekas (`absensiDig_v.0`)
 
-> [!IMPORTANT]
-> **Status Pengembangan: Rangka Frontend (Frontend Only)**  
-> Repositori ini baru berisi **rangka frontend** berbasis React + Vite + Tailwind CSS yang disusun berdasarkan **Flowchart Digitalisasi Absensi Sekolah** (PIC: Pak Restu | Dukungan sistem: Telkom University).  
-> **Backend (Laravel + Inertia.js / API & Database) akan menyusul (TBA).** Seluruh data siswa dan presensi pada tahap ini masih menggunakan *mock state* di sisi klien (`src/data/mockAttendance.js`).
+Aplikasi absensi digital berbasis **React 19 + Vite + Tailwind CSS v4** yang terhubung langsung ke **Supabase (PostgreSQL 15+ + Auth + Row Level Security + RPC + Edge Functions)**.
 
 ---
 
-## Ringkasan Alur Flowchart yang Diimplementasikan
+## 1. Arsitektur Integrasi Frontend – Supabase
 
-Rangka antarmuka ini memetakan langsung 6 tahapan utama dari **Flowchart Digitalisasi Absensi Sekolah**:
-
-| Tahap | Modul Frontend | Deskripsi |
-| :--- | :--- | :--- |
-| **1. Absensi Awal** & **2. Input Aplikasi** | `AttendanceInputModule` | Pencatatan kehadiran siswa per **Level / Fase** (Fase A: 1A–2A, Fase B: 3A–4A, Fase C: 5A–6A), tombol status 1-klik (`Hadir`, `Terlambat`, `Sakit`, `Izin`, `Alfa`), input kontekstual menit keterlambatan & catatan UKS, serta **Import/Export CSV**. |
-| **3. Rekap Bulanan** | `MonthlyRecapModule` | Agregasi rekapitulasi kehadiran bulanan otomatis per siswa & kelas, 4 kartu KPI, grafik batang perbandingan kelas, dan **Export CSV Rekap Bulanan**. |
-| **4A. Weekly Report** | `WeeklyReportModule` | Laporan mingguan berkala (Minggu 1–4) untuk pemantauan kehadiran & pratinjau pesan WhatsApp untuk orang tua/wali murid. |
-| **4B. Rapor / Report** & **5. Komponen Laporan** | `RestrictedRaporModule` | Mencakup 3 komponen informasi akses terbatas: **Kualitas Kesehatan (UKS)**, **Keterlambatan**, dan **Laporan Dinas**. |
-| **6. Pengaturan Hak Akses (RBAC)** | `RbacAndLaravelModule` | Matriks Role-Based Access Control (RBAC), visualisasi alur interaktif, dan pemetaan kontrak route untuk integrasi backend Laravel (TBA). |
-
----
-
-## Autentikasi & Hak Akses Terbatas (RBAC)
-
-Aplikasi diawali dengan **halaman login berbasis peran (`LoginView`)** yang mendukung masuk menggunakan **Email Sekolah** atau **NIP**, lengkap dengan validasi kata sandi dan tombol **Masuk Demo Cepat (1 Klik untuk Presentasi)**.
-
-### Daftar Akun Demo per Peran
-
-| Peran | Email Sekolah | NIP | Kata Sandi | Hak Akses Utama |
-| :--- | :--- | :--- | :--- | :--- |
-| **Guru / Wali Kelas** | `siti.aminah@sdbhinekas.sch.id` | `198804122015032001` | `guru123` | Input Absensi, Rekap Bulanan, Weekly Report (*3 Komponen Rapor Terkunci 403*) |
-| **UKS** | `uks.rina@sdbhinekas.sch.id` | `199207182019032004` | `uks123` | Akses Rapor Terbatas (Fokus & Tindak Lanjut *Kualitas Kesehatan*) |
-| **Manajemen Sekolah** | `kepsek.hendra@sdbhinekas.sch.id` | `197103051998021002` | `manajemen123` | Akses Penuh + CSV + 3 Komponen Rapor Terbatas |
-| **Admin Sekolah** | `restu.admin@sdbhinekas.sch.id` | `198511202010011003` | `admin123` | Akses Penuh Operasional + Import/Export CSV + 3 Komponen Rapor Terbatas |
-| **IT** | `it.support@sdbhinekas.sch.id` | `202400010005` | `it123` | Akses Penuh + Audit Matriks RBAC & Kontrak Route Laravel |
-
-Sesuai kebijakan keamanan data pada flowchart, **3 komponen Rapor/Report** (*Kualitas Kesehatan*, *Keterlambatan*, dan *Laporan Dinas*) hanya dapat diakses oleh **UKS**, **Manajemen Sekolah**, **Admin Sekolah**, dan **IT**. Pengguna di luar kelompok tersebut (contoh: **Guru / Wali Kelas**) akan diblokir dengan tampilan **HTTP 403 • Akses Terbatas**.
+- **Autentikasi & Sesi (`src/context/AuthContext.jsx`):**
+  - Menggunakan **Supabase Auth** (`signInWithPassword`, `signOut`, `onAuthStateChange`).
+  - Memuat profil aktif dari `public.profiles`, daftar kelas ampu (`public.class_teachers` untuk `tim_kelas`), serta relasi anak (`public.student_parents` untuk `orang_tua`).
+- **Master Data & State (`src/context/SchoolContext.jsx`, `src/services/masterDataService.js`):**
+  - Membaca dinamis dari `public.academic_years` (`is_active = true`), `public.classes`, `public.students` (`id` UUID, `nis`, `nisn`, `qr_token`), dan `public.academic_calendar` (penanda hari libur akademik untuk mencegah status `alpa`).
+- **Layanan Data (`src/services/`):**
+  - `attendanceService.js`: Load absensi harian, single/bulk upsert (`onConflict: 'student_id,attendance_date'`), `correction_reason` untuk trigger `attendance_audit_logs`, dan pemanggilan RPC `scan_qr_attendance`.
+  - `reportService.js`: Mengkonsumsi 4 reporting views (`security_invoker = true`): `v_monthly_attendance_report`, `v_weekly_attendance_report`, `v_late_threshold_alerts`, `v_student_health_summary`, serta `updateUksFollowUp` (hanya kolom kesehatan sesuai column-level trigger guard UKS).
+  - `notificationService.js`: Membaca `public.parent_notifications` dan memicu Edge Function `send-parent-notification`.
+  - `auditService.js`: Membaca jejak koreksi dari `public.attendance_audit_logs`.
+  - `userManagementService.js`: Mengelola profil, penugasan kelas/anak, dan membuat user baru lewat Edge Function `admin-create-user`.
 
 ---
 
-## Struktur Direktori
+## 2. Konfigurasi `.env` Frontend
 
-```text
-├── index.html
-├── package.json
-├── vite.config.js
-└── src/
-    ├── App.jsx                          # Shell utama, auth guard, state terpusat, sidebar & navigasi mobile
-    ├── index.css                        # Entry Tailwind CSS v4
-    ├── main.jsx                         # Entry point React
-    ├── components/
-    │   ├── RestrictedAccessView.jsx     # Tampilan HTTP 403 untuk akses terbatas RBAC
-    │   └── ToastStack.jsx               # Notifikasi toast global
-    ├── constants/
-    │   ├── authAccounts.js              # Akun simulasi login per peran (sementara sebelum backend)
-    │   ├── laravelContract.js           # Pemetaan kontrak endpoint Laravel + matriks RBAC (TBA)
-    │   └── schoolConfig.js              # Konfigurasi Role, Fase A/B/C, Kelas, & gaya status
-    ├── data/
-    │   └── mockAttendance.js            # Data simulasi awal siswa & presensi (sementara sebelum backend)
-    ├── modules/
-    │   ├── LoginView.jsx                # Halaman login awal berbasis peran (Email/NIP + Kata Sandi)
-    │   ├── AttendanceInputModule.jsx    # Tahap 1 & 2: Input absensi harian & CSV Import/Export
-    │   ├── MonthlyRecapModule.jsx       # Tahap 3: Rekap bulanan & grafik kelas
-    │   ├── WeeklyReportModule.jsx       # Tahap 4A: Laporan mingguan orang tua
-    │   ├── RestrictedRaporModule.jsx    # Tahap 4B & 5: Kesehatan, Keterlambatan, Laporan Dinas
-    │   └── RbacAndLaravelModule.jsx     # Tahap 6: Alur flowchart, matriks RBAC & kontrak Laravel
-    └── utils/
-        ├── authSession.js               # Validasi kredensial & manajemen sesi localStorage
-        ├── csv.js                       # Utilitas Export CSV (UTF-8 BOM) & Parser Import CSV
-        └── formatters.js                # Format tanggal Indonesia, WIB, inisial, & clipboard
-```
-
----
-
-## Tech Stack
-
-- **React 19** + **Vite**
-- **Tailwind CSS v4** (`@tailwindcss/vite`)
-- **Lucide React** (ikon antarmuka)
-
----
-
-## Cara Menjalankan di Lokal
-
-1. **Clone repositori ini**
+1. Salin berkas templat environment:
    ```bash
-   git clone <url-repo-github-anda>
-   cd absensiDig_v.0
+   cp .env.example .env
    ```
+2. Isi variabel berikut di `.env` dari Dashboard Supabase (**Project Settings -> API**):
+   ```env
+   VITE_SUPABASE_URL=https://<PROJECT_REF>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<ANON_PUBLIC_KEY>
+   ```
+   > **Keamanan:** Jangan pernah menempatkan `SUPABASE_SERVICE_ROLE_KEY` di `.env` Vite frontend.
 
-2. **Install dependencies**
+3. Instal dependensi dan jalankan server pengembangan:
    ```bash
    npm install
-   ```
-
-3. **Jalankan server development**
-   ```bash
    npm run dev
    ```
-
-4. **Build untuk produksi**
+4. Build produksi:
    ```bash
    npm run build
    ```
 
 ---
 
-## Roadmap Selanjutnya (Backend — TBA)
+## 3. Setup Database Supabase & Migrasi (`0001`–`0006`)
 
-- [ ] Inisialisasi backend **Laravel + Inertia.js** (atau REST API) dan skema database (`students`, `attendances`, `health_follow_ups`, `users` & `roles`).
-- [ ] Implementasi autentikasi dan middleware RBAC server-side (`role:uks,manajemen,admin,it`).
-- [ ] Menghubungkan seluruh modul frontend dari `mockAttendance.js` ke endpoint backend Laravel.
-- [ ] Validasi dan impor/ekspor CSV di sisi server.
+Daftar migrasi di `supabase/migrations/`:
+1. `0001_enums_and_extensions.sql` — Extension & tipe ENUM (`user_role`, `attendance_status`, `uks_followup_status`, dll.)
+2. `0002_core_tables.sql` — Tabel `profiles`, `academic_years`, `classes`, `class_teachers`, `students`, `student_parents`, `academic_calendar`
+3. `0003_attendance_and_audit.sql` — `attendances`, `attendance_audit_logs`, `parent_notifications`, trigger validasi libur & audit log
+4. `0004_rls_policies.sql` — Isolasi Row Level Security untuk 7 peran
+5. `0005_reporting_views.sql` — 4 views pelaporan (`security_invoker = true`)
+6. `0006_rpc_functions.sql` — RPC server-side `public.scan_qr_attendance(p_qr_token, p_mode)`
+
+### Menjalankan Secara Lokal (Docker + Supabase CLI)
+```bash
+supabase start
+supabase db reset
+```
+`supabase db reset` akan menjalankan migrasi `0001`–`0006` serta `supabase/seed.sql` (data pilot **Kelas 5 Binangkit** dan 8 akun uji untuk 7 peran dengan password `Binekas2026!`).
+
+### Deploy ke Proyek Supabase Cloud
+```bash
+supabase login
+supabase link --project-ref <PROJECT_REF>
+supabase db push
+```
+*(Jangan jalankan `supabase/seed.sql` di lingkungan produksi.)*
+
+---
+
+## 4. Menjalankan & Deploy Edge Functions
+
+Terdapat dua Edge Functions di `supabase/functions/`:
+1. **`send-parent-notification`** — Mengirim pesan WhatsApp/Portal ke orang tua dan mencatat status (`sent`/`failed`) di `public.parent_notifications`.
+   - Jika variabel `WA_GATEWAY_URL` belum diisi, fungsi berjalan dalam mode **dry-run** yang aman dan mencatat status `sent`.
+2. **`admin-create-user`** — Khusus `admin_it` untuk membuat pengguna baru via `auth.admin.createUser` dengan `app_metadata.role` secara aman.
+
+### Menjalankan Lokal
+```bash
+supabase functions serve --env-file supabase/.env.functions
+```
+*(Opsional)* Isi secret WhatsApp Gateway saat deploy ke Cloud:
+```bash
+supabase secrets set WA_GATEWAY_URL=https://gateway-anda.example/send WA_GATEWAY_TOKEN=rahasia-gateway
+supabase functions deploy send-parent-notification
+supabase functions deploy admin-create-user
+```
+
+---
+
+## 5. Daftar 7 Peran RBAC & Akun Uji Pilot (`supabase/seed.sql`)
+
+Password seluruh akun uji pilot: `Binekas2026!`
+
+| Peran (`user_role`) | Email Uji | Hak Akses Utama |
+| :--- | :--- | :--- |
+| `admin_it` | `admin.it@binekas.sch.id` | Akses penuh, manajemen akun 7 peran, penugasan kelas, & audit log |
+| `admin_tu` | `admin.tu@binekas.sch.id` | Master data siswa (impor CSV), absensi seluruh kelas, laporan dinas |
+| `manajemen` | `manajemen@binekas.sch.id` | Rekap seluruh kelas, koreksi/approval, `v_late_threshold_alerts`, laporan dinas |
+| `tim_kelas` | `wali.5binangkit@binekas.sch.id` | Input, koreksi, scan QR, & laporan khusus kelas diampu (**Kelas 5 Binangkit**) |
+| `keuangan` | `keuangan@binekas.sch.id` | Pantau absensi, koreksi tertentu, & pemicu notifikasi WhatsApp orang tua |
+| `uks` | `uks@binekas.sch.id` | Hanya melihat data sakit (`v_student_health_summary`) & update tindak lanjut UKS |
+| `orang_tua` | `ortu.rafli@binekas.sch.id` | Portal keluarga: hanya melihat profil, absensi, & laporan mingguan anaknya sendiri |

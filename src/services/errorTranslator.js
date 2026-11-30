@@ -1,0 +1,66 @@
+/**
+ * Menerjemahkan error PostgreSQL / Supabase RLS / Edge Functions
+ * menjadi pesan yang ramah dan jelas bagi pengguna sekolah.
+ */
+export function translateSupabaseError(error, fallback = 'Terjadi kendala saat memproses data.') {
+  if (!error) return fallback;
+
+  const code = error.code || '';
+  const msg = String(error.message || error.error_description || '').trim();
+  const details = String(error.details || '').trim();
+  const combined = `${msg} ${details}`.toLowerCase();
+
+  // PostgreSQL check_violation (misal: alpa di hari libur atau jam pulang < jam masuk)
+  if (code === '23514' || combined.includes('check_violation')) {
+    if (combined.includes('hari libur')) {
+      return msg || 'Tanggal yang dipilih merupakan hari libur akademik; siswa tidak dapat ditandai Alpa.';
+    }
+    if (combined.includes('chk_attendances_time_order')) {
+      return 'Jam pulang (check-out) tidak boleh lebih awal dari jam masuk (check-in).';
+    }
+    return msg || 'Data tidak memenuhi aturan validasi database.';
+  }
+
+  // PostgreSQL insufficient_privilege / RLS violation
+  if (
+    code === '42501' ||
+    combined.includes('insufficient_privilege') ||
+    combined.includes('row-level security') ||
+    combined.includes('permission denied')
+  ) {
+    if (combined.includes('uks')) {
+      return 'Petugas UKS hanya diperbolehkan memperbarui catatan kesehatan dan status tindak lanjut UKS.';
+    }
+    if (combined.includes('row-level security')) {
+      return 'Akses ditolak: akun Anda hanya dapat mengelola data sesuai peran dan kelas yang diampu.';
+    }
+    return msg || 'Anda tidak memiliki hak akses untuk melakukan perubahan ini.';
+  }
+
+  // Unique constraint violation
+  if (code === '23505') {
+    if (combined.includes('nisn')) return 'NISN tersebut sudah terdaftar pada siswa lain.';
+    if (combined.includes('nis')) return 'NIS tersebut sudah terdaftar pada siswa lain.';
+    if (combined.includes('nip')) return 'NIP tersebut sudah digunakan oleh akun lain.';
+    if (combined.includes('email')) return 'Email sekolah tersebut sudah terdaftar.';
+    if (combined.includes('uq_attendances_student_date')) {
+      return 'Absensi siswa untuk tanggal ini sudah tercatat.';
+    }
+    return 'Data yang sama sudah terdaftar di sistem.';
+  }
+
+  // No rows returned / not found
+  if (code === 'PGRST116' || code === 'P0002' || combined.includes('no_data_found')) {
+    return msg || 'Data yang diminta tidak ditemukan atau di luar jangkauan akses Anda.';
+  }
+
+  // Auth messages
+  if (combined.includes('invalid login credentials')) {
+    return 'Email atau kata sandi yang Anda masukkan salah.';
+  }
+  if (combined.includes('email not confirmed')) {
+    return 'Akun belum terverifikasi. Hubungi Tim IT Sekolah Binekas.';
+  }
+
+  return msg || fallback;
+}

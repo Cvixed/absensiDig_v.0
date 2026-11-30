@@ -1,63 +1,103 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ClipboardList,
   CheckCheck,
-  CheckCircle2,
-  Upload,
   Download,
-  Search,
-  FileSpreadsheet,
-  Sparkles,
   Timer,
   Stethoscope,
   Info,
-  X
+  CalendarDays,
+  QrCode,
+  Clock,
+  FileText,
+  AlertTriangle,
+  Send,
+  X,
+  CheckCircle2,
+  Loader2,
+  Save
 } from 'lucide-react';
+import { useSchool } from '../context/SchoolContext';
+import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
 import {
-  FASE_CONFIG,
-  ALL_CLASSES,
-  CLASS_META,
   STATUS_OPTIONS,
-  STATUS_STYLE
+  STATUS_STYLE,
+  INPUT_METHOD_LABELS,
+  formatPhaseLabel,
+  getStatusMeta
 } from '../constants/schoolConfig';
-import { formatDateIndo, getCurrentTimeWIB, getInitials } from '../utils/formatters';
-import { downloadCsvFile, parseCsvText } from '../utils/csv';
+import {
+  formatDateIndo,
+  formatTimeWIB,
+  getInitials,
+  combineDateAndWibTime,
+  extractWibTimeInput
+} from '../utils/formatters';
 
 /**
- * Modul 1 & 2 Flowchart:
- * Absensi Awal & Input Aplikasi (berdasarkan Level / Fase).
+ * Halaman Input Kehadiran Harian SD Binekas terhubung ke Supabase `public.attendances`.
+ * Mendukung pencatatan 6 status (hadir, terlambat, sakit, izin, alpa, pulang_awal),
+ * proteksi hari libur kalender akademik, input jam masuk/pulang, alasan koreksi audit log,
+ * scan QR Code via RPC `scan_qr_attendance`, dan notifikasi ketidakhadiran orang tua.
  */
-export default function AttendanceInputModule({
-  currentRole,
-  students,
-  selectedDate,
-  setSelectedDate,
-  dailyRecords,
-  onUpdateRecord,
-  onMarkClassPresent,
-  onCommitCsvImport,
-  onNotify
-}) {
-  const [selectedFase, setSelectedFase] = useState('Fase B');
-  const [selectedClass, setSelectedClass] = useState('4A');
+export default function AttendanceInputModule() {
+  const {
+    currentRole,
+    classes,
+    students,
+    selectedDate,
+    setSelectedDate,
+    activeHoliday,
+    dailyRecordsByStudentId,
+    dailyLoading,
+    masterLoading,
+    handleSaveAttendance,
+    handleMarkClassPresent,
+    handleScanQr,
+    handleSendParentNotification,
+    setActiveModule
+  } = useSchool();
+
+  const [selectedPhase, setSelectedPhase] = useState('semua');
+  const [selectedClass, setSelectedClass] = useState('semua');
   const [searchQuery, setSearchQuery] = useState('');
-  const [showCsvPanel, setShowCsvPanel] = useState(false);
-  const [csvPreview, setCsvPreview] = useState(null);
-  const [lastSavedAt, setLastSavedAt] = useState('');
-  const fileInputRef = useRef(null);
+  const [savingStudentId, setSavingStudentId] = useState(null);
 
-  const availableClasses = useMemo(() => {
-    if (selectedFase === 'Semua Fase') return ALL_CLASSES;
-    const found = FASE_CONFIG.find((f) => f.id === selectedFase);
-    return found ? found.classes : ALL_CLASSES;
-  }, [selectedFase]);
+  // Draft editor lokal per siswa agar catatan/jam/alasan koreksi bisa diedit nyaman sebelum disimpan
+  const [drafts, setDrafts] = useState({});
 
-  const handleFaseChange = (faseId) => {
-    setSelectedFase(faseId);
-    if (faseId !== 'Semua Fase') {
-      const found = FASE_CONFIG.find((f) => f.id === faseId);
-      if (found && !found.classes.includes(selectedClass)) {
-        setSelectedClass(found.classes[0]);
+  // Modal Scan QR Code
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrTokenInput, setQrTokenInput] = useState('');
+  const [qrMode, setQrMode] = useState('auto');
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrResult, setQrResult] = useState(null);
+
+  const [sendingNotifId, setSendingNotifId] = useState(null);
+
+  // Otomatis pilih kelas pertama jika user hanya mengampu 1 kelas
+  useEffect(() => {
+    if (classes.length === 1 && selectedClass === 'semua') {
+      setSelectedClass(classes[0].id);
+    }
+  }, [classes, selectedClass]);
+
+  const handlePhaseChange = (phaseId) => {
+    setSelectedPhase(phaseId);
+    if (phaseId !== 'semua' && selectedClass !== 'semua') {
+      const clsObj = classes.find((c) => c.id === selectedClass);
+      if (clsObj && clsObj.phase !== phaseId) {
+        setSelectedClass('semua');
+      }
+    }
+  };
+
+  const handleClassChange = (classId) => {
+    setSelectedClass(classId);
+    if (classId !== 'semua') {
+      const clsObj = classes.find((c) => c.id === classId);
+      if (clsObj && selectedPhase !== 'semua' && selectedPhase !== clsObj.phase) {
+        setSelectedPhase(clsObj.phase);
       }
     }
   };
@@ -66,637 +106,796 @@ export default function AttendanceInputModule({
     const q = searchQuery.toLowerCase().trim();
     return students
       .filter((s) => {
-        const matchFase = selectedFase === 'Semua Fase' || s.fase === selectedFase;
-        const matchClass = selectedClass === 'Semua Kelas' || s.className === selectedClass;
-        const matchQ = !q || s.name.toLowerCase().includes(q) || s.nisn.includes(q);
-        return matchFase && matchClass && matchQ;
+        const clsPhase = s.classes?.phase || '';
+        const matchPhase = selectedPhase === 'semua' || clsPhase === selectedPhase;
+        const matchClass = selectedClass === 'semua' || s.class_id === selectedClass;
+        const matchQ =
+          !q ||
+          s.full_name.toLowerCase().includes(q) ||
+          (s.nis && s.nis.toLowerCase().includes(q)) ||
+          (s.nisn && s.nisn.includes(q)) ||
+          (s.classes?.name && s.classes.name.toLowerCase().includes(q));
+        return matchPhase && matchClass && matchQ;
       })
       .map((s) => ({
         ...s,
-        record: dailyRecords[s.nisn] || {
-          status: 'Belum Diabsen',
-          lateMinutes: 0,
-          healthNote: '',
-          note: '',
-          time: '-'
-        }
+        record: dailyRecordsByStudentId[s.id] || null
       }));
-  }, [students, selectedFase, selectedClass, searchQuery, dailyRecords]);
+  }, [students, selectedPhase, selectedClass, searchQuery, dailyRecordsByStudentId]);
 
   const progress = useMemo(() => {
     const total = filteredStudents.length;
-    const recorded = filteredStudents.filter((s) => s.record.status !== 'Belum Diabsen').length;
-    const hadir = filteredStudents.filter((s) => s.record.status === 'Hadir').length;
-    const terlambat = filteredStudents.filter((s) => s.record.status === 'Terlambat').length;
-    const sakit = filteredStudents.filter((s) => s.record.status === 'Sakit').length;
-    const izin = filteredStudents.filter((s) => s.record.status === 'Izin').length;
-    const alfa = filteredStudents.filter((s) => s.record.status === 'Alfa').length;
+    const recorded = filteredStudents.filter((s) => s.record?.status).length;
+    const counts = {
+      hadir: filteredStudents.filter((s) => s.record?.status === 'hadir').length,
+      terlambat: filteredStudents.filter((s) => s.record?.status === 'terlambat').length,
+      sakit: filteredStudents.filter((s) => s.record?.status === 'sakit').length,
+      izin: filteredStudents.filter((s) => s.record?.status === 'izin').length,
+      alpa: filteredStudents.filter((s) => s.record?.status === 'alpa').length,
+      pulang_awal: filteredStudents.filter((s) => s.record?.status === 'pulang_awal').length
+    };
     const pct = total > 0 ? Math.round((recorded / total) * 100) : 0;
-    return { total, recorded, hadir, terlambat, sakit, izin, alfa, pct };
+    return { total, recorded, pct, ...counts };
   }, [filteredStudents]);
 
-  const handleExportDailyCsv = () => {
-    const headers = [
-      'Tanggal',
-      'Fase',
-      'Kelas',
-      'NISN',
-      'Nama Siswa',
-      'Status',
-      'Menit Terlambat',
-      'Catatan Kesehatan (UKS)',
-      'Keterangan Lain',
-      'Waktu Catat'
-    ];
-    const rows = filteredStudents.map((s) => [
-      selectedDate,
-      s.fase,
-      s.className,
-      s.nisn,
-      s.name,
-      s.record.status,
-      s.record.lateMinutes || 0,
-      s.record.healthNote || '',
-      s.record.note || '',
-      s.record.time || '-'
-    ]);
-    const labelCls = selectedClass === 'Semua Kelas' ? selectedFase.replace(/\s+/g, '_') : `Kelas_${selectedClass}`;
-    downloadCsvFile(`Absensi_Harian_${labelCls}_${selectedDate}.csv`, headers, rows);
-    onNotify(
-      'success',
-      'Export CSV Harian Berhasil',
-      `File Absensi_Harian_${labelCls}_${selectedDate}.csv (${rows.length} siswa) siap dibuka di Excel.`
-    );
-  };
-
-  const parseAttendanceCsv = (text, fileName) => {
-    const { headers, rows } = parseCsvText(text);
-    if (headers.length === 0 || rows.length === 0) {
-      onNotify('warning', 'File CSV Kosong', 'Pastikan file memiliki header dan minimal satu baris data.');
-      return;
-    }
-
-    const norm = headers.map((h) => h.toLowerCase().trim());
-    const idxNisn = norm.findIndex((h) => h.includes('nisn'));
-    const idxName = norm.findIndex((h) => h.includes('nama'));
-    const idxStatus = norm.findIndex((h) => h.includes('status'));
-    const idxLate = norm.findIndex((h) => h.includes('menit') || h.includes('terlambat'));
-    const idxHealth = norm.findIndex((h) => h.includes('kesehatan') || h.includes('gejala') || h.includes('uks'));
-    const idxNote = norm.findIndex((h) => h.includes('keterangan') || h.includes('catatan'));
-
-    const parsedRows = rows.map((cols, i) => {
-      const nisn = (cols[idxNisn !== -1 ? idxNisn : 0] || '').trim();
-      const name = (cols[idxName !== -1 ? idxName : 1] || '').trim();
-      const rawStatus = (cols[idxStatus !== -1 ? idxStatus : 2] || '').trim();
-      const matchedStatus = STATUS_OPTIONS.find((st) => st.toLowerCase() === rawStatus.toLowerCase());
-      const lateMinutes = parseInt(cols[idxLate !== -1 ? idxLate : 3] || '0', 10) || 0;
-      const healthNote = (cols[idxHealth !== -1 ? idxHealth : 4] || '').trim();
-      const note = (cols[idxNote !== -1 ? idxNote : 5] || '').trim();
-
-      const studentMatch = students.find((s) => s.nisn === nisn);
-      const errors = [];
-      if (!nisn) errors.push('NISN kosong');
-      else if (!studentMatch) errors.push('NISN tidak terdaftar');
-      if (!matchedStatus) errors.push(`Status "${rawStatus || '-'}" tidak valid`);
-
-      return {
-        rowNum: i + 1,
-        nisn,
-        name: name || studentMatch?.name || '-',
-        className: studentMatch?.className || '-',
-        status: matchedStatus || rawStatus,
-        lateMinutes: matchedStatus === 'Terlambat' ? Math.max(lateMinutes, 5) : 0,
-        healthNote: matchedStatus === 'Sakit' ? healthNote : '',
-        note,
-        isValid: errors.length === 0,
-        errorMsg: errors.join(', ')
-      };
-    });
-
-    setCsvPreview({
-      fileName,
-      rows: parsedRows,
-      validCount: parsedRows.filter((r) => r.isValid).length,
-      errorCount: parsedRows.filter((r) => !r.isValid).length
-    });
-  };
-
-  const handleFileChange = (file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      if (typeof e.target?.result === 'string') {
-        parseAttendanceCsv(e.target.result, file.name);
-      }
+  const getStudentDraft = (student) => {
+    const rec = student.record;
+    const d = drafts[student.id];
+    if (d) return d;
+    return {
+      status: rec?.status || '',
+      lateMinutes: rec?.late_minutes ?? 10,
+      checkInHHmm: extractWibTimeInput(rec?.check_in_time),
+      checkOutHHmm: extractWibTimeInput(rec?.check_out_time),
+      notes: rec?.notes || '',
+      healthNotes: rec?.health_notes || '',
+      correctionReason: ''
     };
-    reader.readAsText(file, 'UTF-8');
   };
 
-  const handleLoadSampleCsv = () => {
-    const sample = [
-      'NISN,Nama Siswa,Status,Menit Terlambat,Catatan Kesehatan (UKS),Keterangan Lain',
-      '0154004004,Kirana Dewi Anggraini,Hadir,0,,Hadir tepat waktu (impor CSV)',
-      '0154004001,Aditya Pratama,Terlambat,10,,Terlambat hujan pagi',
-      '0172002003,Fathia Nur Rahma,Sakit,0,Flu dan pusing ringan,Info orang tua via WA',
-      '9999999999,Contoh Baris Error,StatusSalah,0,,Baris uji validasi'
-    ].join('\n');
-    parseAttendanceCsv(sample, `Contoh_Import_Absensi_${selectedDate}.csv`);
+  const updateDraft = (student, patch) => {
+    const base = getStudentDraft(student);
+    setDrafts((prev) => ({
+      ...prev,
+      [student.id]: { ...base, ...patch }
+    }));
   };
 
-  const handleConfirmCsvImport = () => {
-    if (!csvPreview) return;
-    const validRows = csvPreview.rows.filter((r) => r.isValid);
-    if (validRows.length === 0) return;
-    onCommitCsvImport(selectedDate, validRows);
-    setCsvPreview(null);
-    setShowCsvPanel(false);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+  const canModifyStudent = (student) => {
+    if (student.record?.id) {
+      return currentRole.canEditAttendance || currentRole.canCorrectAttendance;
+    }
+    return currentRole.canEditAttendance;
   };
 
-  const handleSaveBatch = () => {
-    const now = getCurrentTimeWIB();
-    setLastSavedAt(now);
-    onNotify(
-      'success',
-      'Data Absensi Tersimpan (Simulasi Lokal)',
-      `Presensi ${selectedClass === 'Semua Kelas' ? selectedFase : `Kelas ${selectedClass}`} (${formatDateIndo(selectedDate)}) otomatis tersinkron ke Rekap Bulanan, Weekly Report, dan Rapor.`
-    );
+  const handleSelectStatus = async (student, nextStatus) => {
+    if (!canModifyStudent(student)) return;
+    if (nextStatus === 'alpa' && activeHoliday) return;
+
+    const currentDraft = getStudentDraft(student);
+    const existing = student.record;
+    const nowHHmm = extractWibTimeInput(new Date().toISOString());
+
+    const nextCheckInHHmm =
+      nextStatus === 'hadir' || nextStatus === 'terlambat' || nextStatus === 'pulang_awal'
+        ? currentDraft.checkInHHmm || nowHHmm
+        : '';
+    const nextCheckOutHHmm =
+      nextStatus === 'pulang_awal' ? currentDraft.checkOutHHmm || nowHHmm : currentDraft.checkOutHHmm;
+    const nextLate =
+      nextStatus === 'terlambat' ? Math.max(5, parseInt(currentDraft.lateMinutes, 10) || 10) : 0;
+
+    updateDraft(student, {
+      status: nextStatus,
+      lateMinutes: nextLate,
+      checkInHHmm: nextCheckInHHmm,
+      checkOutHHmm: nextCheckOutHHmm
+    });
+
+    setSavingStudentId(student.id);
+    const res = await handleSaveAttendance({
+      student,
+      status: nextStatus,
+      lateMinutes: nextLate,
+      checkInTime: nextCheckInHHmm ? combineDateAndWibTime(selectedDate, nextCheckInHHmm) : null,
+      checkOutTime: nextCheckOutHHmm ? combineDateAndWibTime(selectedDate, nextCheckOutHHmm) : null,
+      notes: currentDraft.notes,
+      healthNotes: nextStatus === 'sakit' ? currentDraft.healthNotes : '',
+      correctionReason:
+        currentDraft.correctionReason ||
+        (existing?.id && existing.status !== nextStatus
+          ? `Perubahan status ${getStatusMeta(existing.status).label} ke ${getStatusMeta(nextStatus).label}`
+          : '')
+    });
+    setSavingStudentId(null);
+
+    if (res.ok) {
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[student.id];
+        return copy;
+      });
+    }
   };
 
-  const isReadOnly = !currentRole.canEditAttendance;
+  const handleSaveDetails = async (student) => {
+    const draft = getStudentDraft(student);
+    if (!draft.status) return;
+    setSavingStudentId(student.id);
+    const res = await handleSaveAttendance({
+      student,
+      status: draft.status,
+      lateMinutes: draft.lateMinutes,
+      checkInTime: draft.checkInHHmm ? combineDateAndWibTime(selectedDate, draft.checkInHHmm) : null,
+      checkOutTime: draft.checkOutHHmm ? combineDateAndWibTime(selectedDate, draft.checkOutHHmm) : null,
+      notes: draft.notes,
+      healthNotes: draft.healthNotes,
+      correctionReason: draft.correctionReason
+    });
+    setSavingStudentId(null);
+    if (res.ok) {
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[student.id];
+        return copy;
+      });
+    }
+  };
+
+  const handleSubmitQr = async (e) => {
+    e.preventDefault();
+    if (!qrTokenInput.trim() || qrLoading) return;
+    setQrLoading(true);
+    const res = await handleScanQr(qrTokenInput.trim(), qrMode);
+    setQrLoading(false);
+    if (res.ok) {
+      setQrResult(res.result);
+      setQrTokenInput('');
+    }
+  };
+
+  const handleTriggerAbsenceWa = async (student) => {
+    const rec = student.record;
+    if (!rec?.id) return;
+    setSendingNotifId(student.id);
+    await handleSendParentNotification({
+      student_id: student.id,
+      attendance_id: rec.id,
+      notification_type: rec.status === 'terlambat' ? 'late_alert' : 'absence_alert',
+      channel: 'whatsapp',
+      title: `Pemberitahuan Kehadiran — ${student.full_name}`,
+      message_body: `Yth. Orang Tua/Wali ${student.full_name} (${student.classes?.name || 'SD Binekas'}), pada ${formatDateIndo(selectedDate)} ananda tercatat dengan status ${getStatusMeta(rec.status).label}.${rec.notes ? ` Catatan: ${rec.notes}` : ''}`,
+      metadata: { attendance_date: selectedDate, status: rec.status }
+    });
+    setSendingNotifId(null);
+  };
+
+  const activeClassObj = classes.find((c) => c.id === selectedClass);
+  const activeClassInfo = activeClassObj
+    ? `${activeClassObj.name} (${formatPhaseLabel(activeClassObj.phase)})`
+    : selectedPhase !== 'semua'
+    ? formatPhaseLabel(selectedPhase)
+    : `Seluruh Kelas Terjangkau (${classes.length} kelas)`;
 
   return (
     <div className="space-y-5">
-      {/* Header Tahap 1 & 2 */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+      {/* Header & Progres Harian */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                Tahap 1 & 2 Flowchart
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[#0099A8]/12 text-[#007E8B] border border-[#0099A8]/25">
+                <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Presensi Harian</span>
               </span>
-              <span className="text-xs text-slate-500 font-medium">
-                {selectedClass !== 'Semua Kelas' && CLASS_META[selectedClass]
-                  ? `Wali Kelas ${selectedClass}: ${CLASS_META[selectedClass].wali}`
-                  : 'Pencatatan Kehadiran Berdasarkan Level / Fase'}
-              </span>
+              <span className="text-xs sm:text-sm font-medium text-slate-600">{activeClassInfo}</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-800">
-              Absensi Awal & Input Aplikasi
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B]">
+              Input Kehadiran Harian Siswa
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            <p className="text-xs sm:text-sm text-slate-500">
               {formatDateIndo(selectedDate)}
-              {lastSavedAt && (
-                <span className="ml-2 text-emerald-600 font-bold">• Disimpan {lastSavedAt}</span>
+              {activeClassObj && (
+                <span className="ml-2 text-[#006F7A] font-semibold tabular-nums">
+                  • Jam Masuk: {activeClassObj.school_start_time?.slice(0, 5)} WIB
+                </span>
               )}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Level / Fase
-              </label>
-              <select
-                value={selectedFase}
-                onChange={(e) => handleFaseChange(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+          <div className="flex flex-wrap items-center gap-2.5">
+            {currentRole.canScanQr && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQrResult(null);
+                  setQrModalOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] text-white font-bold text-xs sm:text-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
               >
-                <option value="Semua Fase">Semua Fase (A–C)</option>
-                {FASE_CONFIG.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <QrCode className="w-4 h-4" aria-hidden="true" />
+                <span>Scan QR Siswa</span>
+              </button>
+            )}
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Kelas
-              </label>
-              <select
-                value={selectedClass}
-                onChange={(e) => setSelectedClass(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+            {currentRole.canEditAttendance && (
+              <button
+                type="button"
+                disabled={filteredStudents.length === 0 || Boolean(activeHoliday)}
+                onClick={() => handleMarkClassPresent(filteredStudents)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#76BC21] hover:bg-[#65A31B] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
               >
-                <option value="Semua Kelas">Semua Kelas ({availableClasses.join(', ')})</option>
-                {availableClasses.map((cls) => (
-                  <option key={cls} value={cls}>
-                    Kelas {cls}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <CheckCheck className="w-4 h-4" aria-hidden="true" />
+                <span>Tandai Semua Hadir</span>
+              </button>
+            )}
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Tanggal Absensi
-              </label>
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveModule('export_csv')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm border border-slate-200 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+            >
+              <Download className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+              <span>Export CSV</span>
+            </button>
           </div>
         </div>
 
-        {/* Progres Absensi Hari Ini */}
-        <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm mb-2">
-            <span className="font-bold text-slate-700 flex items-center gap-1.5">
-              <ClipboardList className="w-4 h-4 text-indigo-600" />
-              Progres Absensi Hari Ini ({progress.recorded}/{progress.total} Siswa)
-            </span>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-              <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">H: {progress.hadir}</span>
-              <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">T: {progress.terlambat}</span>
-              <span className="text-orange-700 bg-orange-50 px-2 py-0.5 rounded-md">S: {progress.sakit}</span>
-              <span className="text-sky-700 bg-sky-50 px-2 py-0.5 rounded-md">I: {progress.izin}</span>
-              <span className="text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md">A: {progress.alfa}</span>
+        {/* Banner Hari Libur Akademik */}
+        {activeHoliday && (
+          <div
+            role="status"
+            className="rounded-xl border border-[#F37021]/40 bg-[#F37021]/10 p-3.5 flex items-start gap-3 text-xs sm:text-sm text-[#B54708]"
+          >
+            <AlertTriangle className="w-5 h-5 text-[#F37021] shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-bold">
+                Hari Libur Kalender Akademik: {activeHoliday.title}
+              </p>
+              <p className="text-xs mt-0.5 leading-relaxed">
+                {activeHoliday.description || 'Tanggal ini ditandai bukan hari sekolah efektif. Sistem mencegah penandaan status Alpa pada hari libur.'}
+              </p>
             </div>
           </div>
-          <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+        )}
+
+        {/* Mode Info untuk Manajemen / Keuangan (Update / Koreksi Only) */}
+        {!currentRole.canEditAttendance && currentRole.canCorrectAttendance && (
+          <div className="p-3.5 rounded-xl bg-[#29ABE2]/10 border border-[#29ABE2]/30 text-xs sm:text-sm text-[#0369A1] flex items-center gap-2.5">
+            <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              Peran <strong>{currentRole.label}</strong> dapat meninjau seluruh absensi dan melakukan{' '}
+              <strong>koreksi pada catatan kehadiran yang sudah ada</strong> beserta alasan koreksi.
+            </span>
+          </div>
+        )}
+
+        {/* Progres Ringkasan Hari Ini */}
+        <div className="bg-[#F8FAFC] rounded-xl p-4 border border-slate-200/80 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <span className="font-bold text-[#1E293B] flex items-center gap-1.5 tabular-nums">
+              <ClipboardList className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+              <span>
+                Progres Pencatatan: {progress.recorded} dari {progress.total} siswa ({progress.pct}%)
+              </span>
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold tabular-nums">
+              <span className="px-2.5 py-0.5 rounded-md bg-[#76BC21]/15 text-[#3F6B0B] border border-[#76BC21]/30">
+                Hadir: {progress.hadir}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-md bg-[#F37021]/15 text-[#B54708] border border-[#F37021]/30">
+                Telat: {progress.terlambat}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-md bg-[#E31E24]/12 text-[#B91C1C] border border-[#E31E24]/30">
+                Sakit: {progress.sakit}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-md bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/30">
+                Izin: {progress.izin}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-md bg-rose-50 text-[#991B1B] border border-rose-200">
+                Alpa: {progress.alpa}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-md bg-[#0099A8]/12 text-[#006F7A] border border-[#0099A8]/30">
+                Pulang Awal: {progress.pulang_awal}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden"
+            role="progressbar"
+            aria-valuenow={progress.pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Persentase siswa yang sudah diabsen hari ini"
+          >
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                progress.pct === 100 ? 'bg-emerald-500' : 'bg-indigo-600'
+                progress.pct === 100 ? 'bg-[#76BC21]' : 'bg-[#0099A8]'
               }`}
               style={{ width: `${progress.pct}%` }}
             />
           </div>
         </div>
+      </section>
 
-        {isReadOnly && (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-            <Info className="w-4 h-4 shrink-0" />
-            <span>
-              Mode <strong>{currentRole.label}</strong> bersifat <em>Lihat Saja</em> pada form input harian. Keluar lalu masuk sebagai <strong>Guru / Admin</strong> jika ingin menguji input presensi.
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Toolbar Aksi Cepat & Pencarian */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={isReadOnly}
-            onClick={() => onMarkClassPresent(selectedDate, filteredStudents.map((s) => s.nisn))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm transition cursor-pointer"
-          >
-            <CheckCheck className="w-4 h-4" />
-            <span>Tandai Semua Hadir</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={isReadOnly}
-            onClick={handleSaveBatch}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm transition cursor-pointer"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Simpan Presensi</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!currentRole.canImportCsv}
-            title={
-              currentRole.canImportCsv
-                ? 'Import presensi harian dari CSV'
-                : 'Import CSV khusus peran Admin Sekolah, Manajemen, atau IT'
-            }
-            onClick={() => setShowCsvPanel((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-xs sm:text-sm border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-              showCsvPanel
-                ? 'bg-indigo-50 text-indigo-700 border-indigo-300'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <Upload className="w-4 h-4 text-indigo-600" />
-            <span>Import CSV</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportDailyCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm border border-slate-200 transition cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-emerald-600" />
-            <span>Export CSV Harian</span>
-          </button>
-        </div>
-
-        <div className="relative w-full lg:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama / NISN siswa..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs sm:text-sm"
-          />
-        </div>
-      </div>
-
-      {/* PANEL IMPORT CSV */}
-      {showCsvPanel && currentRole.canImportCsv && (
-        <div className="bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 space-y-4">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="font-extrabold text-slate-800 text-base flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-indigo-600" />
-                Import Presensi Harian via CSV (Siap Laravel Excel/CSV)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Format kolom: <span className="font-mono text-slate-700">NISN, Nama Siswa, Status, Menit Terlambat, Catatan Kesehatan (UKS), Keterangan Lain</span>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowCsvPanel(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+      {/* Filter Bar Kelas, Fase, Tanggal & Pencarian */}
+      <ClassSearchFilterBar
+        selectedPhase={selectedPhase}
+        onPhaseChange={handlePhaseChange}
+        selectedClass={selectedClass}
+        onClassChange={handleClassChange}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        totalCount={students.length}
+        filteredCount={filteredStudents.length}
+        extraControls={
+          <div className="w-full sm:w-auto">
+            <label
+              htmlFor="attendance-date-input"
+              className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
             >
-              <X className="w-4 h-4" />
-            </button>
+              Tanggal Absensi
+            </label>
+            <input
+              id="attendance-date-input"
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full sm:w-44 min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] cursor-pointer"
+            />
           </div>
+        }
+      />
 
-          <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="text-center sm:text-left">
-              <p className="text-sm font-bold text-slate-800">Pilih file .CSV dari komputer atau HP</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Mendukung pemisah koma (,) dan titik koma (;) dari Microsoft Excel.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,.txt"
-                id="attendance-csv-input"
-                className="hidden"
-                onChange={(e) => handleFileChange(e.target.files?.[0])}
-              />
-              <label
-                htmlFor="attendance-csv-input"
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer transition"
-              >
-                Pilih File .CSV
-              </label>
-              <button
-                type="button"
-                onClick={handleLoadSampleCsv}
-                className="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Muat Contoh CSV</span>
-              </button>
-            </div>
+      {/* Daftar Siswa */}
+      <section aria-label="Daftar presensi harian siswa" className="space-y-3">
+        {masterLoading || dailyLoading ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 flex flex-col items-center gap-2 text-slate-500">
+            <Loader2 className="w-6 h-6 animate-spin text-[#0099A8]" aria-hidden="true" />
+            <p className="text-sm font-semibold">Memuat data siswa dan presensi dari Supabase...</p>
           </div>
-
-          {csvPreview && (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-bold text-slate-800">Pratinjau: {csvPreview.fileName}</p>
-                  <div className="flex items-center gap-3 mt-1 text-xs font-bold">
-                    <span className="text-emerald-700">{csvPreview.validCount} Baris Valid</span>
-                    {csvPreview.errorCount > 0 && (
-                      <span className="text-rose-600">{csvPreview.errorCount} Baris Error (Akan dilewati)</span>
-                    )}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCsvPreview(null)}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
-                >
-                  Hapus Pratinjau
-                </button>
-              </div>
-
-              <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 max-h-52">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500">
-                      <th className="py-2 px-3 font-bold">Validasi</th>
-                      <th className="py-2 px-3 font-bold">NISN</th>
-                      <th className="py-2 px-3 font-bold">Siswa & Kelas</th>
-                      <th className="py-2 px-3 font-bold">Status</th>
-                      <th className="py-2 px-3 font-bold">Menit / Catatan UKS</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {csvPreview.rows.map((r) => (
-                      <tr key={r.rowNum} className={r.isValid ? '' : 'bg-rose-50/70'}>
-                        <td className="py-2 px-3 whitespace-nowrap">
-                          {r.isValid ? (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
-                              Valid
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">
-                              {r.errorMsg}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3 font-mono">{r.nisn}</td>
-                        <td className="py-2 px-3 font-semibold text-slate-800">
-                          {r.name} {r.className !== '-' && `(${r.className})`}
-                        </td>
-                        <td className="py-2 px-3 font-bold">{r.status}</td>
-                        <td className="py-2 px-3 text-slate-500">
-                          {r.status === 'Terlambat'
-                            ? `${r.lateMinutes} menit`
-                            : r.status === 'Sakit'
-                            ? r.healthNote || '-'
-                            : r.note || '-'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={csvPreview.validCount === 0}
-                  onClick={handleConfirmCsvImport}
-                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Simpan {csvPreview.validCount} Data Valid ke Aplikasi</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* DAFTAR SISWA */}
-      <div className="space-y-3">
-        {filteredStudents.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-400">
-            Tidak ada siswa yang sesuai dengan filter Fase, Kelas, atau pencarian Anda.
+        ) : filteredStudents.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+            <p className="text-sm font-bold text-[#1E293B]">
+              Tidak ada siswa yang sesuai dengan filter saat ini.
+            </p>
+            <p className="text-xs text-slate-500">
+              Coba pilih &ldquo;Semua Kelas&rdquo; atau bersihkan kata kunci pencarian nama/NIS.
+            </p>
           </div>
         ) : (
           filteredStudents.map((student, idx) => {
             const rec = student.record;
-            const stStyle = STATUS_STYLE[rec.status] || STATUS_STYLE['Belum Diabsen'];
+            const draft = getStudentDraft(student);
+            const activeStatus = draft.status || 'belum_diabsen';
+            const stStyle = getStatusMeta(activeStatus);
+            const editable = canModifyStudent(student);
+            const isSaving = savingStudentId === student.id;
+            const hasPendingChanges = Boolean(drafts[student.id]);
 
             return (
-              <div
+              <article
                 key={student.id}
-                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5 transition hover:border-indigo-200"
+                className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 transition hover:border-[#0099A8]/45 space-y-3.5"
               >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 font-extrabold text-xs flex items-center justify-center shrink-0">
-                      {getInitials(student.name)}
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-full bg-[#0099A8]/10 text-[#007E8B] border border-[#0099A8]/20 font-extrabold text-xs flex items-center justify-center shrink-0">
+                      {getInitials(student.full_name)}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-slate-800 text-sm sm:text-base truncate">
-                          {idx + 1}. {student.name}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#1E293B] text-sm sm:text-base truncate tabular-nums">
+                          {idx + 1}. {student.full_name}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600">
-                          {student.fase} • {student.className}
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/30">
+                          {student.classes?.name || '-'}
                         </span>
+                        {rec?.input_method && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                            {rec.input_method === 'qr_code' && (
+                              <QrCode className="w-3 h-3 text-[#0099A8]" aria-hidden="true" />
+                            )}
+                            {INPUT_METHOD_LABELS[rec.input_method] || rec.input_method}
+                          </span>
+                        )}
+                        {!rec?.status && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                            Belum Diabsen
+                          </span>
+                        )}
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                        NISN: {student.nisn}
-                        {rec.time !== '-' && <span className="ml-2 text-indigo-600 font-sans font-semibold">• {rec.time}</span>}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 tabular-nums">
+                        <span className="font-mono">NIS: {student.nis}</span>
+                        {student.qr_token && (
+                          <span className="font-mono text-[11px] text-slate-400">
+                            QR: {student.qr_token}
+                          </span>
+                        )}
+                        {rec?.check_in_time && (
+                          <span className="inline-flex items-center gap-1 text-[#3F6B0B] font-semibold">
+                            <Clock className="w-3 h-3" aria-hidden="true" />
+                            Masuk: {formatTimeWIB(rec.check_in_time)}
+                          </span>
+                        )}
+                        {rec?.check_out_time && (
+                          <span className="inline-flex items-center gap-1 text-[#006F7A] font-semibold">
+                            • Pulang: {formatTimeWIB(rec.check_out_time)}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-5 sm:flex sm:items-center gap-1.5 shrink-0">
-                    {STATUS_OPTIONS.map((st) => {
-                      const cfg = STATUS_STYLE[st];
-                      const active = rec.status === st;
-                      return (
+                  {/* 6 Tombol Status Kehadiran */}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div
+                      className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 w-full sm:w-auto"
+                      role="group"
+                      aria-label={`Status kehadiran ${student.full_name}`}
+                    >
+                      {STATUS_OPTIONS.map((st) => {
+                        const cfg = STATUS_STYLE[st];
+                        const active = activeStatus === st;
+                        const blockedByHoliday = st === 'alpa' && Boolean(activeHoliday);
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            disabled={!editable || isSaving || blockedByHoliday}
+                            aria-pressed={active}
+                            title={
+                              blockedByHoliday
+                                ? 'Tidak dapat menandai Alpa pada hari libur kalender akademik'
+                                : cfg.label
+                            }
+                            onClick={() => handleSelectStatus(student, st)}
+                            className={`min-h-[42px] py-1.5 px-2 sm:px-3 rounded-xl border font-bold text-xs flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                              active ? cfg.active : cfg.idle
+                            }`}
+                          >
+                            <span className="text-xs font-extrabold leading-none">{cfg.code}</span>
+                            <span className="text-[10px] sm:text-xs leading-none">
+                              {cfg.shortLabel}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Tombol Kirim Notifikasi WA untuk Alpa / Terlambat */}
+                    {currentRole.canSendNotifications &&
+                      rec?.id &&
+                      (rec.status === 'alpa' || rec.status === 'terlambat') && (
                         <button
-                          key={st}
                           type="button"
-                          disabled={isReadOnly}
-                          onClick={() =>
-                            onUpdateRecord(selectedDate, student.nisn, {
-                              status: st,
-                              lateMinutes: st === 'Terlambat' ? rec.lateMinutes || 10 : 0,
-                              time: getCurrentTimeWIB()
-                            })
-                          }
-                          className={`py-2.5 sm:py-2 px-1.5 sm:px-3.5 rounded-xl border font-bold text-xs flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition active:scale-95 disabled:opacity-60 cursor-pointer ${
-                            active ? cfg.active : cfg.idle
-                          }`}
+                          disabled={sendingNotifId === student.id}
+                          onClick={() => handleTriggerAbsenceWa(student)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#F37021]/35 bg-[#F37021]/10 hover:bg-[#F37021]/20 text-[#B54708] text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                         >
-                          <span className="text-sm sm:text-xs font-extrabold leading-none">{cfg.code}</span>
-                          <span className="text-[10px] sm:text-xs leading-none">
-                            {st === 'Terlambat' ? 'Telat' : st}
-                          </span>
+                          {sendingNotifId === student.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>Kirim WA</span>
                         </button>
-                      );
-                    })}
+                      )}
                   </div>
                 </div>
 
-                {rec.status === 'Terlambat' && (
-                  <div className="mt-3.5 pt-3.5 border-t border-amber-100 bg-amber-50/60 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 px-4 sm:px-5 py-3 rounded-b-2xl flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="flex items-center gap-2 text-amber-800 text-xs font-bold shrink-0">
-                      <Timer className="w-4 h-4 text-amber-600" />
-                      <span>Durasi Keterlambatan:</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[5, 10, 15, 20, 30].map((mnt) => (
-                        <button
-                          key={mnt}
-                          type="button"
-                          disabled={isReadOnly}
-                          onClick={() =>
-                            onUpdateRecord(selectedDate, student.nisn, { lateMinutes: mnt })
-                          }
-                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                            rec.lateMinutes === mnt
-                              ? 'bg-amber-500 text-white border-amber-500'
-                              : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-100'
-                          }`}
-                        >
-                          {mnt} mnt
-                        </button>
-                      ))}
+                {/* Detail Kontekstual saat status terpilih */}
+                {activeStatus !== 'belum_diabsen' && (
+                  <div className="pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    {/* Jam Masuk & Pulang */}
+                    <div className="md:col-span-2">
+                      <label
+                        htmlFor={`checkin-${student.id}`}
+                        className="block text-[11px] font-bold text-slate-500 mb-1"
+                      >
+                        Jam Masuk (WIB)
+                      </label>
                       <input
-                        type="number"
-                        min={1}
-                        max={120}
-                        disabled={isReadOnly}
-                        value={rec.lateMinutes || ''}
-                        onChange={(e) =>
-                          onUpdateRecord(selectedDate, student.nisn, {
-                            lateMinutes: Math.max(0, parseInt(e.target.value, 10) || 0)
-                          })
-                        }
-                        className="w-16 px-2 py-1 rounded-lg border border-amber-200 bg-white text-xs font-bold text-slate-800 text-center focus:outline-none focus:ring-2 focus:ring-amber-400"
-                        aria-label="Menit keterlambatan kustom"
+                        id={`checkin-${student.id}`}
+                        type="time"
+                        disabled={!editable}
+                        value={draft.checkInHHmm}
+                        onChange={(e) => updateDraft(student, { checkInHHmm: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                       />
                     </div>
-                    <input
-                      type="text"
-                      disabled={isReadOnly}
-                      value={rec.note || ''}
-                      onChange={(e) => onUpdateRecord(selectedDate, student.nisn, { note: e.target.value })}
-                      placeholder="Alasan terlambat (opsional)..."
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-amber-200 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                    />
-                  </div>
-                )}
 
-                {rec.status === 'Sakit' && (
-                  <div className="mt-3.5 pt-3.5 border-t border-orange-100 bg-orange-50/60 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 px-4 sm:px-5 py-3 rounded-b-2xl flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="flex items-center gap-2 text-orange-800 text-xs font-bold shrink-0">
-                      <Stethoscope className="w-4 h-4 text-orange-600" />
-                      <span>Catatan Kesehatan (Sinkron ke UKS):</span>
+                    <div className="md:col-span-2">
+                      <label
+                        htmlFor={`checkout-${student.id}`}
+                        className="block text-[11px] font-bold text-slate-500 mb-1"
+                      >
+                        Jam Pulang (WIB)
+                      </label>
+                      <input
+                        id={`checkout-${student.id}`}
+                        type="time"
+                        disabled={!editable}
+                        value={draft.checkOutHHmm}
+                        onChange={(e) => updateDraft(student, { checkOutHHmm: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                      />
                     </div>
-                    <input
-                      type="text"
-                      disabled={isReadOnly}
-                      value={rec.healthNote || ''}
-                      onChange={(e) =>
-                        onUpdateRecord(selectedDate, student.nisn, { healthNote: e.target.value })
+
+                    {activeStatus === 'terlambat' && (
+                      <div className="md:col-span-2">
+                        <label
+                          htmlFor={`late-${student.id}`}
+                          className="block text-[11px] font-bold text-[#B54708] mb-1"
+                        >
+                          Menit Terlambat
+                        </label>
+                        <input
+                          id={`late-${student.id}`}
+                          type="number"
+                          min={0}
+                          max={240}
+                          disabled={!editable}
+                          value={draft.lateMinutes}
+                          onChange={(e) =>
+                            updateDraft(student, {
+                              lateMinutes: Math.max(0, parseInt(e.target.value, 10) || 0)
+                            })
+                          }
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#F37021]/35 bg-[#F37021]/5 text-xs font-bold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                        />
+                      </div>
+                    )}
+
+                    {activeStatus === 'sakit' && (
+                      <div className="md:col-span-4">
+                        <label
+                          htmlFor={`health-${student.id}`}
+                          className="block text-[11px] font-bold text-[#B91C1C] mb-1"
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
+                            Catatan Kesehatan (UKS)
+                          </span>
+                        </label>
+                        <input
+                          id={`health-${student.id}`}
+                          type="text"
+                          disabled={!editable}
+                          value={draft.healthNotes}
+                          onChange={(e) => updateDraft(student, { healthNotes: e.target.value })}
+                          placeholder="Keluhan / gejala untuk tim UKS..."
+                          className="w-full px-3 py-2 rounded-xl border border-[#E31E24]/30 bg-[#E31E24]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                        />
+                      </div>
+                    )}
+
+                    <div
+                      className={
+                        activeStatus === 'terlambat'
+                          ? 'md:col-span-3'
+                          : activeStatus === 'sakit'
+                          ? 'md:col-span-2'
+                          : 'md:col-span-4'
                       }
-                      placeholder="Tuliskan gejala/keluhan singkat (misal: Demam, batuk, pusing)..."
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-orange-200 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-400"
-                    />
+                    >
+                      <label
+                        htmlFor={`notes-${student.id}`}
+                        className="block text-[11px] font-bold text-slate-500 mb-1"
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                          Keterangan Kehadiran
+                        </span>
+                      </label>
+                      <input
+                        id={`notes-${student.id}`}
+                        type="text"
+                        disabled={!editable}
+                        value={draft.notes}
+                        onChange={(e) => updateDraft(student, { notes: e.target.value })}
+                        placeholder="Catatan izin / keterangan..."
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                      />
+                    </div>
+
+                    {/* Alasan Koreksi (untuk Audit Log saat mengubah record existing) */}
+                    {rec?.id && (
+                      <div className="md:col-span-2">
+                        <label
+                          htmlFor={`reason-${student.id}`}
+                          className="block text-[11px] font-bold text-[#006F7A] mb-1"
+                        >
+                          Alasan Koreksi (Audit Log)
+                        </label>
+                        <input
+                          id={`reason-${student.id}`}
+                          type="text"
+                          disabled={!editable}
+                          value={draft.correctionReason}
+                          onChange={(e) =>
+                            updateDraft(student, { correctionReason: e.target.value })
+                          }
+                          placeholder="Misal: Surat izin diterima..."
+                          className="w-full px-3 py-2 rounded-xl border border-[#0099A8]/30 bg-[#0099A8]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                        />
+                      </div>
+                    )}
+
+                    {editable && (
+                      <div className="md:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => handleSaveDetails(student)}
+                          className={`w-full md:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                            hasPendingChanges
+                              ? 'bg-[#0099A8] hover:bg-[#007E8B] text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {isSaving ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>Simpan</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {(rec.status === 'Izin' || rec.status === 'Alfa') && (
-                  <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
-                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border self-start ${stStyle.badge}`}>
-                      Catatan {rec.status}
+                {rec?.correction_reason && (
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                    <Timer className="w-3.5 h-3.5 text-[#0099A8] shrink-0" aria-hidden="true" />
+                    <span>
+                      Koreksi terakhir: <strong className="text-slate-700">{rec.correction_reason}</strong>
                     </span>
-                    <input
-                      type="text"
-                      disabled={isReadOnly}
-                      value={rec.note || ''}
-                      onChange={(e) => onUpdateRecord(selectedDate, student.nisn, { note: e.target.value })}
-                      placeholder={
-                        rec.status === 'Izin'
-                          ? 'Keterangan izin (misal: Acara keluarga / surat izin)...'
-                          : 'Keterangan tindak lanjut wali kelas...'
-                      }
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                    />
-                  </div>
+                  </p>
                 )}
-              </div>
+              </article>
             );
           })
         )}
-      </div>
+      </section>
+
+      {/* Modal Scan QR Code Siswa */}
+      {qrModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setQrModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="qr-scan-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden"
+          >
+            <div className="px-5 py-4 bg-[#0099A8] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <QrCode className="w-5 h-5" aria-hidden="true" />
+                <div>
+                  <h2 id="qr-scan-title" className="font-display font-extrabold text-base sm:text-lg">
+                    Scan QR Code Kehadiran Siswa
+                  </h2>
+                  <p className="text-xs text-white/85">
+                    Otomatis mencatat jam masuk WIB / pulang &amp; menghitung keterlambatan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup jendela scan QR"
+                onClick={() => setQrModalOpen(false)}
+                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitQr} className="p-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="qr-mode-select"
+                  className="block text-xs font-bold text-slate-700 mb-1.5"
+                >
+                  Mode Pemindaian
+                </label>
+                <select
+                  id="qr-mode-select"
+                  value={qrMode}
+                  onChange={(e) => setQrMode(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs sm:text-sm font-semibold text-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                >
+                  <option value="auto">Otomatis (Scan Masuk / Scan Pulang)</option>
+                  <option value="check_in">Khusus Scan Masuk (Check-in)</option>
+                  <option value="check_out">Khusus Scan Pulang (Check-out)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="qr-token-input"
+                  className="block text-xs font-bold text-slate-700 mb-1.5"
+                >
+                  Kode Token QR Kartu Siswa
+                </label>
+                <input
+                  id="qr-token-input"
+                  type="text"
+                  autoFocus
+                  value={qrTokenInput}
+                  onChange={(e) => setQrTokenInput(e.target.value)}
+                  placeholder="Arahkan scanner atau ketik misal BNK-QR-5BIN-005"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm font-mono font-bold text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                />
+              </div>
+
+              {/* Chip QR Siswa Aktif untuk Uji Cepat */}
+              {students.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-500">
+                    Token QR Siswa di Kelas Anda (klik untuk uji cepat):
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                    {students.slice(0, 8).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setQrTokenInput(st.qr_token)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:border-[#0099A8] text-[11px] font-mono font-semibold text-slate-700 cursor-pointer"
+                      >
+                        {st.qr_token} ({st.full_name.split(' ')[0]})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {qrResult && (
+                <div className="rounded-xl border border-[#76BC21]/35 bg-[#76BC21]/10 p-3.5 flex items-start gap-2.5 text-xs text-[#3F6B0B]">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="font-bold">{qrResult.message}</p>
+                    {qrResult.student && (
+                      <p className="text-[#1E293B]">
+                        {qrResult.student.full_name} • {qrResult.student.class_name} • Status:{' '}
+                        <strong>{getStatusMeta(qrResult.attendance?.status).label}</strong>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setQrModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={!qrTokenInput.trim() || qrLoading}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] disabled:bg-slate-300 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  {qrLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <QrCode className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  <span>Proses Scan QR</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

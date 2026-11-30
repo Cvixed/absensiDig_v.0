@@ -1,1 +1,58 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Nunito", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-binekas-teal: #0099A8;
+  --color-binekas-teal-dark: #007E8B;
+  --color-binekas-lime: #76BC21;
+  --color-binekas-orange: #F37021;
+  --color-binekas-sky: #29ABE2;
+  --color-binekas-red: #E31E24;
+  --color-binekas-ink: #1E293B;
+  --color-binekas-slate: #334155;
+  --color-binekas-surface: #F8FAFC;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #1E293B;
+    background-color: #F8FAFC;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Menghormati preferensi reduced motion untuk aksesibilitas */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Gaya cetak khusus Halaman Raport Kehadiran Siswa SD Binekas */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #1E293B !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    box-shadow: none !important;
+    border: 1px solid #CBD5E1 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+}
