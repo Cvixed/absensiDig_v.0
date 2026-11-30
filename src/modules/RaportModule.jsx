@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Printer,
+  Download,
   FileSpreadsheet,
   ChevronLeft,
   ChevronRight,
@@ -29,8 +30,10 @@ import {
   fetchMonthlyReport,
   fetchWeeklyReport,
   fetchLateThresholdAlerts,
-  fetchStudentHealthSummary
+  fetchStudentHealthSummary,
+  downloadRaportPdf
 } from '../services/reportService';
+import { isLaravelApiConfigured } from '../lib/laravelApiClient';
 import { translateSupabaseError } from '../services/errorTranslator';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
 import UksHealthPanel from '../components/UksHealthPanel';
@@ -137,6 +140,7 @@ export default function RaportModule() {
   const [healthRows, setHealthRows] = useState([]);
   const [lateAlerts, setLateAlerts] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   useEffect(() => {
     if (isUksOnly) {
@@ -435,6 +439,33 @@ export default function RaportModule() {
                       <ChevronRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
+                )}
+
+                {isLaravelApiConfigured && (
+                  <button
+                    type="button"
+                    disabled={!activeRow || downloadingPdf}
+                    onClick={async () => {
+                      if (!activeRow || downloadingPdf) return;
+                      setDownloadingPdf(true);
+                      try {
+                        const filename = await downloadRaportPdf(activeRow.student_id, selectedMonth);
+                        addToast('success', 'PDF Raport Diunduh', `Berkas ${filename} berhasil diunduh.`);
+                      } catch (err) {
+                        addToast('error', 'Gagal Mengunduh PDF', err?.message || 'Terjadi kendala saat mengunduh PDF.');
+                      } finally {
+                        setDownloadingPdf(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#0099A8]/35 bg-[#0099A8]/10 hover:bg-[#0099A8]/15 disabled:opacity-50 text-[#006F7A] text-xs sm:text-sm font-bold cursor-pointer"
+                  >
+                    {downloadingPdf ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="w-4 h-4" aria-hidden="true" />
+                    )}
+                    <span>Unduh PDF</span>
+                  </button>
                 )}
 
                 <button

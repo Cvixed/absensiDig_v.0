@@ -45,7 +45,7 @@ Aplikasi absensi digital berbasis **React 19 + Vite + Tailwind CSS v4** yang ter
 
 ---
 
-## 3. Setup Database Supabase & Migrasi (`0001`–`0006`)
+## 3. Setup Database Supabase & Migrasi (`0001`–`0007`)
 
 Daftar migrasi di `supabase/migrations/`:
 1. `0001_enums_and_extensions.sql` — Extension & tipe ENUM (`user_role`, `attendance_status`, `uks_followup_status`, dll.)
@@ -54,13 +54,14 @@ Daftar migrasi di `supabase/migrations/`:
 4. `0004_rls_policies.sql` — Isolasi Row Level Security untuk 7 peran
 5. `0005_reporting_views.sql` — 4 views pelaporan (`security_invoker = true`)
 6. `0006_rpc_functions.sql` — RPC server-side `public.scan_qr_attendance(p_qr_token, p_mode)`
+7. `0007_table_grants.sql` — `GRANT` hak akses tabel/skema untuk `authenticated` & `service_role` (wajib agar RLS dapat dievaluasi tanpa error *permission denied*)
 
 ### Menjalankan Secara Lokal (Docker + Supabase CLI)
 ```bash
 supabase start
 supabase db reset
 ```
-`supabase db reset` akan menjalankan migrasi `0001`–`0006` serta `supabase/seed.sql` (data pilot **Kelas 5 Binangkit** dan 8 akun uji untuk 7 peran dengan password `Binekas2026!`).
+`supabase db reset` akan menjalankan migrasi `0001`–`0007` serta `supabase/seed.sql` (data pilot **Kelas 5 Binangkit** dan 8 akun uji untuk 7 peran dengan password `Binekas2026!`).
 
 ### Deploy ke Proyek Supabase Cloud
 ```bash

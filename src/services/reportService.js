@@ -1,4 +1,5 @@
 import { requireSupabase } from '../lib/supabaseClient';
+import { downloadLaravelFile, isLaravelApiConfigured } from '../lib/laravelApiClient';
 import { translateSupabaseError } from './errorTranslator';
 
 /**
@@ -123,4 +124,25 @@ export async function updateUksFollowUp(
     throw new Error(translateSupabaseError(error, 'Gagal menyimpan tindak lanjut UKS.'));
   }
   return data;
+}
+
+/**
+ * Mengunduh PDF Rapor Kehadiran Siswa resmi dari backend Laravel jika dikonfigurasi.
+ */
+export async function downloadRaportPdf(studentId, yearMonth = null) {
+  if (!isLaravelApiConfigured) {
+    throw new Error(
+      'Layanan PDF backend Laravel belum dikonfigurasi (isi VITE_LARAVEL_API_URL di .env).'
+    );
+  }
+  if (!studentId) {
+    throw new Error('ID siswa wajib dipilih untuk mengunduh PDF rapor.');
+  }
+
+  const query = yearMonth ? `?year_month=${encodeURIComponent(yearMonth)}` : '';
+  const suffix = yearMonth || 'terbaru';
+  return downloadLaravelFile(
+    `/reports/raport/${encodeURIComponent(studentId)}/pdf${query}`,
+    `rapor-kehadiran-${suffix}.pdf`
+  );
 }

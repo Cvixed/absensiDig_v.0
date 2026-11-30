@@ -32,3 +32,11 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Laravel backend dependencies & runtime artifacts
+backend/vendor/
+backend/storage/*.key
+backend/bootstrap/cache/*.php
