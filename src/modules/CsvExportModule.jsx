@@ -27,13 +27,22 @@ import {
   formatTimeWIB,
   getWeekStartIso
 } from '../utils/formatters';
-import { downloadCsvFile, parseCsvText } from '../utils/csv';
+import {
+  downloadCsvFile,
+  downloadExcelFile,
+  parseCsvText,
+  parseExcelArrayBuffer
+} from '../utils/csv';
 import { fetchDailyAttendance } from '../services/attendanceService';
 import { fetchMonthlyReport, fetchWeeklyReport } from '../services/reportService';
 import { translateSupabaseError } from '../services/errorTranslator';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
+import AddStudentModal from '../components/AddStudentModal';
 
 const PREVIEW_LIMIT = 20;
+
+const formatGenderLabel = (gender) =>
+  gender === 'P' ? 'Perempuan' : gender === 'L' ? 'Laki-laki' : '-';
 
 const shiftIsoDate = (isoDate, deltaDays) => {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
@@ -42,11 +51,35 @@ const shiftIsoDate = (isoDate, deltaDays) => {
   return dt.toISOString().slice(0, 10);
 };
 
+const SCOPE_META = {
+  harian: {
+    badge: 'Input Absensi • Ekspor CSV/Excel & Impor',
+    title: 'Ekspor & Impor Presensi Harian',
+    defaultTab: 'harian',
+    importTabLabel: 'Impor Absensi Harian (CSV / Excel)',
+    importTitle: 'Impor Absensi Harian (CSV / Excel)'
+  },
+  bulanan: {
+    badge: 'Rekap Bulanan • Ekspor CSV/Excel & Impor',
+    title: 'Ekspor & Impor Rekap Bulanan',
+    defaultTab: 'bulanan',
+    importTabLabel: 'Impor Absensi Bulanan (CSV / Excel)',
+    importTitle: 'Impor Absensi Periode Bulanan (CSV / Excel)'
+  },
+  mingguan: {
+    badge: 'Laporan Mingguan • Ekspor CSV/Excel & Impor',
+    title: 'Ekspor & Impor Laporan Mingguan',
+    defaultTab: 'mingguan',
+    importTabLabel: 'Impor Absensi Mingguan (CSV / Excel)',
+    importTitle: 'Impor Absensi Periode Mingguan (CSV / Excel)'
+  }
+};
+
 /**
  * Halaman Pusat Export CSV & Impor Data Kehadiran/Master Siswa SD Binekas
- * terhubung langsung ke PostgreSQL Supabase.
+ * terhubung langsung ke PostgreSQL Supabase, dipisah per cakupan (harian, bulanan, mingguan).
  */
-export default function CsvExportModule() {
+export default function CsvExportModule({ scope = 'harian' }) {
   const {
     classes,
     students,
@@ -58,14 +91,24 @@ export default function CsvExportModule() {
     addToast
   } = useSchool();
 
+  const scopeConfig = SCOPE_META[scope] || SCOPE_META.harian;
   const monthOptions = useMemo(() => getRecentMonthOptions(6), []);
   const canImportCsv = Boolean(currentRole?.canImportCsv);
   const canImportStudents = Boolean(currentRole?.canImportStudents);
+  const canAddStudent = Boolean(currentRole?.canAddStudent);
 
-  const [activeTab, setActiveTab] = useState('harian');
+  const [activeTab, setActiveTab] = useState(scopeConfig.defaultTab);
   const [selectedClass, setSelectedClass] = useState('semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [csvDelimiter, setCsvDelimiter] = useState(',');
+  const [forceTargetClass, setForceTargetClass] = useState(true);
+  const [addStudentOpen, setAddStudentOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(scopeConfig.defaultTab);
+    setAttendanceImportPreview(null);
+    setStudentImportPreview(null);
+  }, [scopeConfig.defaultTab]);
 
   // Filter Presensi Harian
   const [startDate, setStartDate] = useState(() => shiftIsoDate(selectedDate, -14));
@@ -97,6 +140,18 @@ export default function CsvExportModule() {
   const monthSelectId = useId();
   const weekInputId = useId();
   const importDateId = useId();
+  const importClassSelectId = useId();
+  const studentClassSelectId = useId();
+
+  const importScopedStudents = useMemo(() => {
+    if (selectedClass === 'semua') return students;
+    return students.filter((s) => s.class_id === selectedClass);
+  }, [students, selectedClass]);
+
+  const selectedClassObj = useMemo(
+    () => classes.find((c) => c.id === selectedClass) || null,
+    [classes, selectedClass]
+  );
 
   useEffect(() => {
     setImportDate(selectedDate);
@@ -160,6 +215,7 @@ export default function CsvExportModule() {
         'NIS',
         'NISN',
         'Nama Siswa',
+        'Jenis Kelamin',
         'Status',
         'Jam Masuk (WIB)',
         'Jam Pulang (WIB)',
@@ -184,19 +240,23 @@ export default function CsvExportModule() {
         r.students?.nis || '-',
         r.students?.nisn || '',
         r.students?.full_name || '-',
+        formatGenderLabel(r.students?.gender),
         getStatusMeta(r.status).label,
         r.check_in_time ? formatTimeWIB(r.check_in_time) : '',
         r.check_out_time ? formatTimeWIB(r.check_out_time) : '',
         r.late_minutes || 0,
-        r.input_method === 'qr_code' ? 'QR Code' : 'Manual',
+        'Manual',
         r.health_notes || '',
         r.notes || ''
       ]);
 
+      const baseFilename = `Absensi_Harian_${classNameSlug}_${startDate}_sd_${endDate}`;
       return {
         headers,
         rows,
-        filename: `Absensi_Harian_${classNameSlug}_${startDate}_sd_${endDate}.csv`
+        filename: `${baseFilename}.csv`,
+        excelFilename: `${baseFilename}.xlsx`,
+        sheetName: 'Presensi Harian'
       };
     }
 
@@ -208,6 +268,7 @@ export default function CsvExportModule() {
         'NIS',
         'NISN',
         'Nama Siswa',
+        'Jenis Kelamin',
         'Hari Efektif',
         'Hadir',
         'Terlambat',
@@ -235,6 +296,7 @@ export default function CsvExportModule() {
         r.nis,
         r.nisn || '',
         r.student_name,
+        formatGenderLabel(r.gender),
         r.effective_school_days,
         r.hadir_count,
         r.terlambat_count,
@@ -246,10 +308,13 @@ export default function CsvExportModule() {
         `${r.attendance_rate_pct}%`
       ]);
 
+      const baseFilename = `Rekap_Bulanan_${selectedMonth}_${classNameSlug}`;
       return {
         headers,
         rows,
-        filename: `Rekap_Bulanan_${selectedMonth}_${classNameSlug}.csv`
+        filename: `${baseFilename}.csv`,
+        excelFilename: `${baseFilename}.xlsx`,
+        sheetName: 'Rekap Bulanan'
       };
     }
 
@@ -260,6 +325,7 @@ export default function CsvExportModule() {
       'Kelas',
       'NIS',
       'Nama Siswa',
+      'Jenis Kelamin',
       'Hadir',
       'Terlambat',
       'Sakit',
@@ -282,6 +348,7 @@ export default function CsvExportModule() {
       r.class_name,
       r.nis,
       r.student_name,
+      formatGenderLabel(r.gender),
       r.hadir_count,
       r.terlambat_count,
       r.sakit_count,
@@ -292,10 +359,13 @@ export default function CsvExportModule() {
       r.notes_summary || ''
     ]);
 
+    const baseFilename = `Laporan_Mingguan_${weekStart || 'Semua'}_${classNameSlug}`;
     return {
       headers,
       rows,
-      filename: `Laporan_Mingguan_${weekStart || 'Semua'}_${classNameSlug}.csv`
+      filename: `${baseFilename}.csv`,
+      excelFilename: `${baseFilename}.xlsx`,
+      sheetName: 'Laporan Mingguan'
     };
   }, [
     activeTab,
@@ -312,6 +382,13 @@ export default function CsvExportModule() {
     weekStart
   ]);
 
+  const activeRawRowsCount =
+    activeTab === 'harian'
+      ? dailyRows.length
+      : activeTab === 'bulanan'
+      ? monthlyRows.length
+      : weeklyRows.length;
+
   const handleDownloadCsv = () => {
     if (exportDataset.rows.length === 0) return;
     downloadCsvFile(exportDataset.filename, exportDataset.headers, exportDataset.rows, {
@@ -324,45 +401,112 @@ export default function CsvExportModule() {
     );
   };
 
-  // --- PARSER IMPOR ABSENSI CSV ---
-  const parseAttendanceCsv = (text, fileName) => {
-    const { headers, rows } = parseCsvText(text);
+  const handleDownloadExcel = () => {
+    if (exportDataset.rows.length === 0) return;
+    downloadExcelFile(
+      exportDataset.excelFilename,
+      exportDataset.headers,
+      exportDataset.rows,
+      exportDataset.sheetName
+    );
+    addToast(
+      'success',
+      'File Excel (.xlsx) Berhasil Diunduh',
+      `${exportDataset.excelFilename} (${exportDataset.rows.length} baris) siap dibuka di Microsoft Excel.`
+    );
+  };
+
+  /**
+   * Membaca file unggahan (.csv/.txt atau .xlsx/.xls) menjadi { headers, rows } lalu meneruskannya ke parser.
+   */
+  const readSpreadsheetFile = (file, onParsed) => {
+    if (!file) return;
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        if (isExcel) {
+          onParsed(parseExcelArrayBuffer(ev.target?.result), file.name);
+        } else if (typeof ev.target?.result === 'string') {
+          onParsed(parseCsvText(ev.target.result), file.name);
+        }
+      } catch {
+        addToast(
+          'error',
+          'Gagal Membaca Berkas',
+          'Pastikan berkas berformat CSV atau Excel (.xlsx / .xls) yang valid.'
+        );
+      }
+    };
+    if (isExcel) {
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.readAsText(file, 'UTF-8');
+    }
+  };
+
+  // --- PARSER IMPOR ABSENSI (CSV & EXCEL) ---
+  const parseAttendanceData = ({ headers, rows }, fileName) => {
     if (headers.length === 0 || rows.length === 0) {
-      addToast('warning', 'File CSV Kosong', 'Pastikan file memiliki header dan minimal 1 baris data.');
+      addToast('warning', 'Berkas Kosong', 'Pastikan file memiliki header dan minimal 1 baris data.');
       return;
     }
 
     const norm = headers.map((h) => h.toLowerCase().trim());
-    const idxNis = norm.findIndex((h) => h === 'nis' || h.includes('nis'));
+    const idxDate = norm.findIndex((h) => h === 'tanggal' || h.includes('date'));
+    const idxNis = norm.findIndex((h) => h === 'nis' || (h.includes('nis') && !h.includes('nisn')));
     const idxNisn = norm.findIndex((h) => h.includes('nisn'));
     const idxStatus = norm.findIndex((h) => h.includes('status'));
+    const idxIn = norm.findIndex((h) => h.includes('masuk'));
+    const idxOut = norm.findIndex((h) => h.includes('pulang') || h.includes('keluar'));
     const idxLate = norm.findIndex((h) => h.includes('menit') || h.includes('terlambat'));
     const idxHealth = norm.findIndex((h) => h.includes('kesehatan') || h.includes('uks'));
     const idxNote = norm.findIndex((h) => h.includes('keterangan') || h.includes('catatan'));
 
+    const normalizeHHmm = (raw) => {
+      const m = String(raw || '').trim().match(/^(\d{1,2})[:.](\d{2})/);
+      if (!m) return '';
+      const hh = String(Math.min(23, parseInt(m[1], 10))).padStart(2, '0');
+      const mm = String(Math.min(59, parseInt(m[2], 10))).padStart(2, '0');
+      return `${hh}:${mm}`;
+    };
+
     const parsed = rows.map((cols, i) => {
+      const dateRaw = idxDate !== -1 ? (cols[idxDate] || '').trim() : '';
+      const rowDate = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : importDate;
       const nisVal = (cols[idxNis !== -1 ? idxNis : 0] || '').trim();
       const nisnVal = idxNisn !== -1 ? (cols[idxNisn] || '').trim() : '';
       const rawStatus = (cols[idxStatus !== -1 ? idxStatus : 2] || '').trim();
       const normalizedStatus = normalizeAttendanceStatus(rawStatus);
-      const lateMinutes = parseInt(cols[idxLate !== -1 ? idxLate : 3] || '0', 10) || 0;
-      const healthNote = (cols[idxHealth !== -1 ? idxHealth : 4] || '').trim();
-      const note = (cols[idxNote !== -1 ? idxNote : 5] || '').trim();
+      const checkInHHmm = idxIn !== -1 ? normalizeHHmm(cols[idxIn]) : '';
+      const checkOutHHmm = idxOut !== -1 ? normalizeHHmm(cols[idxOut]) : '';
+      const lateMinutes = idxLate !== -1 ? parseInt(cols[idxLate] || '0', 10) || 0 : 0;
+      const healthNote = idxHealth !== -1 ? (cols[idxHealth] || '').trim() : '';
+      const note = idxNote !== -1 ? (cols[idxNote] || '').trim() : '';
 
       const studentMatch = students.find(
         (s) => s.nis === nisVal || (nisnVal && s.nisn === nisnVal) || s.nisn === nisVal
       );
 
       const errs = [];
+      if (dateRaw && !/^\d{4}-\d{2}-\d{2}$/.test(dateRaw)) {
+        errs.push(`Format tanggal "${dateRaw}" harus YYYY-MM-DD`);
+      }
       if (!nisVal && !nisnVal) errs.push('NIS/NISN kosong');
       else if (!studentMatch) errs.push('Siswa tidak ditemukan / di luar kelas');
+      else if (selectedClass !== 'semua' && studentMatch.class_id !== selectedClass) {
+        errs.push(`Siswa terdaftar di ${studentMatch.classes?.name || 'kelas lain'}, bukan kelas terpilih`);
+      }
       if (!normalizedStatus) errs.push(`Status "${rawStatus}" tidak valid`);
 
       return {
         rowNum: i + 1,
+        attendanceDate: rowDate,
         nis: nisVal || studentMatch?.nis || '-',
         student: studentMatch,
         status: normalizedStatus || rawStatus,
+        checkInHHmm,
+        checkOutHHmm,
         lateMinutes: normalizedStatus === 'terlambat' ? Math.max(1, lateMinutes) : 0,
         healthNote: normalizedStatus === 'sakit' ? healthNote : '',
         note,
@@ -379,11 +523,10 @@ export default function CsvExportModule() {
     });
   };
 
-  // --- PARSER IMPOR MASTER SISWA CSV ---
-  const parseStudentMasterCsv = (text, fileName) => {
-    const { headers, rows } = parseCsvText(text);
+  // --- PARSER IMPOR MASTER SISWA (CSV & EXCEL) ---
+  const parseStudentMasterData = ({ headers, rows }, fileName) => {
     if (headers.length === 0 || rows.length === 0) {
-      addToast('warning', 'File CSV Kosong', 'Pastikan file memiliki header dan minimal 1 baris siswa.');
+      addToast('warning', 'Berkas Kosong', 'Pastikan file memiliki header dan minimal 1 baris siswa.');
       return;
     }
 
@@ -401,17 +544,26 @@ export default function CsvExportModule() {
       const nis = (cols[idxNis !== -1 ? idxNis : 0] || '').trim();
       const nisn = idxNisn !== -1 ? (cols[idxNisn] || '').trim() : '';
       const full_name = (cols[idxName !== -1 ? idxName : 2] || '').trim();
-      const genderRaw = (cols[idxGender !== -1 ? idxGender : 3] || 'L').trim().toUpperCase();
-      const classRaw = (cols[idxClass !== -1 ? idxClass : 4] || '').trim();
+      const rawGenderCell = (cols[idxGender !== -1 ? idxGender : 3] || 'L').trim().toUpperCase();
+      const genderRaw =
+        rawGenderCell === 'LAKI-LAKI' ? 'L' : rawGenderCell === 'PEREMPUAN' ? 'P' : rawGenderCell;
+      const classRaw = idxClass !== -1 ? (cols[idxClass] || '').trim() : '';
       const medical_notes = idxMed !== -1 ? (cols[idxMed] || '').trim() : '';
       const emergency_contact_name = idxContactName !== -1 ? (cols[idxContactName] || '').trim() : '';
       const emergency_contact_phone = idxContactPhone !== -1 ? (cols[idxContactPhone] || '').trim() : '';
 
-      const classMatch = classes.find(
-        (c) =>
-          c.code.toLowerCase() === classRaw.toLowerCase() ||
-          c.name.toLowerCase() === classRaw.toLowerCase()
-      );
+      const csvClassMatch = classRaw
+        ? classes.find(
+            (c) =>
+              c.code.toLowerCase() === classRaw.toLowerCase() ||
+              c.name.toLowerCase() === classRaw.toLowerCase()
+          )
+        : null;
+
+      const classMatch =
+        selectedClassObj && (forceTargetClass || !classRaw)
+          ? selectedClassObj
+          : csvClassMatch;
 
       const errs = [];
       if (!nis) errs.push('NIS wajib diisi');
@@ -443,13 +595,68 @@ export default function CsvExportModule() {
     });
   };
 
-  const tabs = [
-    { id: 'harian', label: 'Presensi Harian', icon: Calendar },
-    { id: 'bulanan', label: 'Rekap Bulanan', icon: Table2 },
-    { id: 'mingguan', label: 'Laporan Mingguan', icon: Users },
-    ...(canImportCsv ? [{ id: 'impor_absensi', label: 'Impor Absensi CSV', icon: Upload }] : []),
-    ...(canImportStudents ? [{ id: 'impor_siswa', label: 'Impor Master Siswa', icon: UserPlus }] : [])
-  ];
+  const downloadTemplateFile = (format, baseFilename, headers, rows, sheetName) => {
+    if (format === 'xlsx') {
+      downloadExcelFile(`${baseFilename}.xlsx`, headers, rows, sheetName);
+    } else {
+      downloadCsvFile(`${baseFilename}.csv`, headers, rows, { delimiter: csvDelimiter });
+    }
+  };
+
+  const handleDownloadAttendanceTemplate = (format = 'csv') => {
+    if (importScopedStudents.length === 0) return;
+    const clsTag = selectedClassObj ? selectedClassObj.code : 'Semua_Kelas';
+    const isHarian = scope === 'harian';
+    const headers = isHarian
+      ? ['NIS', 'Nama Siswa', 'Status', 'Jam Masuk', 'Jam Pulang', 'Menit Terlambat', 'Catatan Kesehatan (UKS)', 'Keterangan']
+      : ['Tanggal', 'NIS', 'Nama Siswa', 'Status', 'Jam Masuk', 'Jam Pulang', 'Menit Terlambat', 'Keterangan'];
+
+    const rows = importScopedStudents.map((s) => {
+      const timeIn = (s.classes?.school_start_time || '07:00:00').slice(0, 5);
+      const timeOut = (s.classes?.school_end_time || '14:00:00').slice(0, 5);
+      return isHarian
+        ? [s.nis, s.full_name, 'hadir', timeIn, timeOut, 0, '', '']
+        : [importDate, s.nis, s.full_name, 'hadir', timeIn, timeOut, 0, ''];
+    });
+
+    const baseFilename = isHarian
+      ? `Template_Absensi_Harian_${clsTag}_${importDate}`
+      : scope === 'bulanan'
+      ? `Template_Absensi_Bulanan_${clsTag}_${selectedMonth}`
+      : `Template_Absensi_Mingguan_${clsTag}_${weekStart || importDate}`;
+
+    downloadTemplateFile(format, baseFilename, headers, rows, 'Templat Absensi');
+  };
+
+  const handleDownloadStudentTemplate = (format = 'csv') => {
+    const headers = ['NIS', 'NISN', 'Nama Lengkap', 'JK', 'Kelas', 'Catatan Medis', 'Nama Wali', 'No HP'];
+    const targetCls = selectedClassObj || classes[0];
+    const sampleClass = targetCls?.code || '1-KELAS-1';
+    const gradePrefix = targetCls?.grade_level ? String(targetCls.grade_level).padStart(2, '0') : '01';
+    const rows = [
+      [`2026${gradePrefix}001`, `016${gradePrefix}001`, 'Contoh Siswa Baru', 'L', sampleClass, '', 'Bapak/Ibu Wali', '6281234567890']
+    ];
+    downloadTemplateFile(format, `Template_Master_Siswa_${sampleClass}`, headers, rows, 'Master Siswa');
+  };
+
+  const tabs = useMemo(() => {
+    const primaryTab =
+      scope === 'bulanan'
+        ? { id: 'bulanan', label: 'Export Rekap Bulanan', icon: Table2 }
+        : scope === 'mingguan'
+        ? { id: 'mingguan', label: 'Export Laporan Mingguan', icon: Users }
+        : { id: 'harian', label: 'Export Presensi Harian', icon: Calendar };
+
+    return [
+      primaryTab,
+      ...(canImportCsv
+        ? [{ id: 'impor_absensi', label: scopeConfig.importTabLabel, icon: Upload }]
+        : []),
+      ...(scope === 'harian' && canImportStudents
+        ? [{ id: 'impor_siswa', label: 'Impor Master Siswa', icon: UserPlus }]
+        : [])
+    ];
+  }, [scope, scopeConfig.importTabLabel, canImportCsv, canImportStudents]);
 
   const previewRows = exportDataset.rows.slice(0, PREVIEW_LIMIT);
 
@@ -460,14 +667,14 @@ export default function CsvExportModule() {
           <div className="space-y-1.5 max-w-2xl">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#0099A8]/10 text-[#006F7A] border border-[#0099A8]/25">
               <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export CSV &amp; Impor Data</span>
+              <span>{scopeConfig.badge}</span>
             </span>
             <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B]">
-              Pusat Ekspor CSV &amp; Impor Data Sekolah Binekas
+              {scopeConfig.title}
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Saring data langsung dari database, periksa pratinjau tabel, lalu unduh berkas CSV
-              berstandar UTF-8 BOM yang rapi di Microsoft Excel &amp; Google Sheets.
+              (UTF-8 BOM) atau Excel (.xlsx) yang rapi di Microsoft Excel &amp; Google Sheets.
             </p>
           </div>
 
@@ -547,6 +754,8 @@ export default function CsvExportModule() {
             onClassChange={setSelectedClass}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
+            totalCount={activeRawRowsCount}
+            filteredCount={exportDataset.rows.length}
             extraControls={
               <>
                 {activeTab === 'harian' && (
@@ -662,19 +871,32 @@ export default function CsvExportModule() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Nama berkas: <strong className="text-[#006F7A]">{exportDataset.filename}</strong>
+                  Nama berkas: <strong className="text-[#006F7A]">{exportDataset.filename}</strong>{' '}
+                  <span className="text-slate-400">/</span>{' '}
+                  <strong className="text-[#15803D]">{exportDataset.excelFilename}</strong>
                 </p>
               </div>
 
-              <button
-                type="button"
-                disabled={exportDataset.rows.length === 0 || loading}
-                onClick={handleDownloadCsv}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0099A8] hover:bg-[#007E8B] disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-sm transition cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Download className="w-4 h-4" aria-hidden="true" />
-                <span>Unduh File CSV ({exportDataset.rows.length} Baris)</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={exportDataset.rows.length === 0 || loading}
+                  onClick={handleDownloadCsv}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#0099A8] hover:bg-[#007E8B] disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-sm transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                  <span>Unduh CSV ({exportDataset.rows.length})</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exportDataset.rows.length === 0 || loading}
+                  onClick={handleDownloadExcel}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#15803D] hover:bg-[#166534] disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-sm transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                  <span>Unduh Excel (.xlsx)</span>
+                </button>
+              </div>
             </div>
 
             {loading ? (
@@ -744,16 +966,42 @@ export default function CsvExportModule() {
             <div className="space-y-1">
               <h2 className="font-display text-lg font-extrabold text-[#1E293B] flex items-center gap-2">
                 <Upload className="w-5 h-5 text-[#0099A8]" aria-hidden="true" />
-                <span>Impor Absensi Harian (CSV)</span>
+                <span>{scopeConfig.importTitle}</span>
               </h2>
               <p className="text-xs sm:text-sm text-slate-600">
-                Kolom: <span className="font-semibold">NIS, Nama Siswa, Status (hadir/terlambat/sakit/izin/alpa/pulang_awal), Menit Terlambat, Catatan Kesehatan, Keterangan</span>
+                Kolom:{' '}
+                <span className="font-semibold">
+                  {scope === 'harian'
+                    ? 'NIS, Nama Siswa, Status (hadir/terlambat/sakit/izin/alpa/pulang_awal), Jam Masuk, Jam Pulang, Menit Terlambat, Catatan Kesehatan, Keterangan'
+                    : 'Tanggal (YYYY-MM-DD), NIS, Nama Siswa, Status (hadir/terlambat/sakit/izin/alpa/pulang_awal), Jam Masuk, Jam Pulang, Menit Terlambat, Keterangan'}
+                </span>
               </p>
             </div>
             <div className="flex flex-wrap items-end gap-2.5">
               <div>
+                <label htmlFor={importClassSelectId} className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                  Filter Kelas
+                </label>
+                <select
+                  id={importClassSelectId}
+                  value={selectedClass}
+                  onChange={(e) => {
+                    setSelectedClass(e.target.value);
+                    setAttendanceImportPreview(null);
+                  }}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-800 cursor-pointer"
+                >
+                  <option value="semua">Semua Kelas ({students.length} siswa)</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
                 <label htmlFor={importDateId} className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
-                  Tanggal Target
+                  Tanggal Default
                 </label>
                 <input
                   id={importDateId}
@@ -765,24 +1013,78 @@ export default function CsvExportModule() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  const headers = ['NIS', 'Nama Siswa', 'Status', 'Menit Terlambat', 'Catatan Kesehatan (UKS)', 'Keterangan'];
-                  const rows = students.slice(0, 10).map((s) => [s.nis, s.full_name, 'hadir', 0, '', '']);
-                  downloadCsvFile(`Template_Absensi_${importDate}.csv`, headers, rows, { delimiter: csvDelimiter });
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                disabled={importScopedStudents.length === 0}
+                onClick={() => handleDownloadAttendanceTemplate('csv')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 disabled:opacity-50 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed"
               >
                 <FileDown className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                <span>Unduh Templat</span>
+                <span>Unduh Templat (.csv)</span>
+              </button>
+              <button
+                type="button"
+                disabled={importScopedStudents.length === 0}
+                onClick={() => handleDownloadAttendanceTemplate('xlsx')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#15803D]/30 bg-[#15803D]/8 disabled:opacity-50 text-xs font-bold text-[#15803D] hover:bg-[#15803D]/15 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                <span>Unduh Templat (.xlsx)</span>
               </button>
             </div>
           </div>
 
+          {selectedClassObj && importScopedStudents.length > 0 && (
+            <div className="rounded-xl border border-[#0099A8]/25 bg-[#0099A8]/6 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#006F7A]">
+              <span>
+                Kelas Aktif: <strong>{selectedClassObj.name}</strong> (
+                <strong className="tabular-nums">{importScopedStudents.length} siswa</strong> terdaftar — templat &amp; validasi otomatis menyesuaikan kelas ini).
+              </span>
+            </div>
+          )}
+
+          {selectedClassObj && importScopedStudents.length === 0 && (
+            <div className="rounded-2xl border border-[#F37021]/40 bg-[#F37021]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#B54708]">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#F37021]" aria-hidden="true" />
+                <div>
+                  <p className="font-bold">
+                    {selectedClassObj.name} belum memiliki data siswa terdaftar.
+                  </p>
+                  <p className="mt-0.5">
+                    Impor absensi memerlukan data siswa yang sudah terdaftar (berdasarkan NIS). Tambahkan siswa satuan atau impor Master Siswa terlebih dahulu.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {canAddStudent && (
+                  <button
+                    type="button"
+                    onClick={() => setAddStudentOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0099A8] text-white font-bold cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Tambah Siswa</span>
+                  </button>
+                )}
+                {scope === 'harian' && canImportStudents && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('impor_siswa')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#F37021]/40 text-[#B54708] font-bold cursor-pointer"
+                  >
+                    <span>Ke Impor Master Siswa</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-[#F8FAFC] p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="text-center sm:text-left">
-              <p className="text-sm font-bold text-slate-800">Pilih berkas .CSV presensi harian</p>
+              <p className="text-sm font-bold text-slate-800">
+                Pilih berkas CSV / Excel (.xlsx, .xls) presensi {selectedClassObj ? `(${selectedClassObj.name})` : '(Semua Kelas)'}
+              </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Data akan divalidasi untuk tanggal {formatDateIndo(importDate)} sebelum disimpan ke Supabase.
+                Data akan divalidasi untuk tanggal {formatDateIndo(importDate)} ({importScopedStudents.length} siswa terjangkau) sebelum disimpan ke Supabase.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -790,38 +1092,44 @@ export default function CsvExportModule() {
                 ref={attendanceFileRef}
                 id="csv-att-upload"
                 type="file"
-                accept=".csv,.txt"
+                accept=".csv,.xlsx,.xls,.txt"
                 className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (!f) return;
-                  const reader = new FileReader();
-                  reader.onload = (ev) => {
-                    if (typeof ev.target?.result === 'string') {
-                      parseAttendanceCsv(ev.target.result, f.name);
-                    }
-                  };
-                  reader.readAsText(f, 'UTF-8');
+                  if (f) {
+                    readSpreadsheetFile(f, parseAttendanceData);
+                  }
+                  e.target.value = '';
                 }}
               />
               <label
                 htmlFor="csv-att-upload"
                 className="px-4 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] text-white text-xs font-bold cursor-pointer"
               >
-                Pilih File .CSV
+                Pilih File CSV / Excel
               </label>
-              {students.length > 0 && (
+              {importScopedStudents.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    const first = students[0];
-                    const second = students[1] || students[0];
-                    const sample = [
-                      'NIS,Nama Siswa,Status,Menit Terlambat,Catatan Kesehatan,Keterangan',
-                      `${first.nis},${first.full_name},hadir,0,,Hadir tepat waktu (impor CSV)`,
-                      `${second.nis},${second.full_name},terlambat,12,,Terlambat hujan pagi`
-                    ].join('\n');
-                    parseAttendanceCsv(sample, `Contoh_Absensi_${importDate}.csv`);
+                    const first = importScopedStudents[0];
+                    const second = importScopedStudents[1] || importScopedStudents[0];
+                    const sample =
+                      scope === 'harian'
+                        ? [
+                            'NIS,Nama Siswa,Status,Jam Masuk,Jam Pulang,Menit Terlambat,Catatan Kesehatan,Keterangan',
+                            `${first.nis},${first.full_name},hadir,07:00,14:00,0,,Hadir tepat waktu (impor CSV)`,
+                            `${second.nis},${second.full_name},terlambat,07:12,14:00,12,,Terlambat hujan pagi`
+                          ].join('\n')
+                        : [
+                            'Tanggal,NIS,Nama Siswa,Status,Jam Masuk,Jam Pulang,Menit Terlambat,Keterangan',
+                            `${importDate},${first.nis},${first.full_name},hadir,07:00,14:00,0,Hadir tepat waktu (impor CSV)`,
+                            `${importDate},${second.nis},${second.full_name},terlambat,07:12,14:00,12,Terlambat hujan pagi`
+                          ].join('\n');
+                    parseAttendanceData(
+                      parseCsvText(sample),
+                      `Contoh_Absensi_${scope}_${importDate}.csv`
+                    );
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#F37021]/35 bg-[#F37021]/10 text-[#B54708] text-xs font-bold cursor-pointer"
                 >
@@ -860,6 +1168,7 @@ export default function CsvExportModule() {
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                     <tr>
                       <th className="py-2 px-3">Validasi</th>
+                      <th className="py-2 px-3">Tanggal</th>
                       <th className="py-2 px-3">NIS</th>
                       <th className="py-2 px-3">Siswa</th>
                       <th className="py-2 px-3">Status</th>
@@ -876,6 +1185,7 @@ export default function CsvExportModule() {
                             <span className="text-[#B91C1C] font-bold">{r.errorMsg}</span>
                           )}
                         </td>
+                        <td className="py-2 px-3 font-mono tabular-nums">{r.attendanceDate}</td>
                         <td className="py-2 px-3 font-mono">{r.nis}</td>
                         <td className="py-2 px-3 font-semibold">{r.student?.full_name || '-'}</td>
                         <td className="py-2 px-3 font-bold">{r.status}</td>
@@ -922,28 +1232,93 @@ export default function CsvExportModule() {
                 Kolom: <span className="font-semibold">NIS, NISN, Nama Lengkap, JK (L/P), Kelas (kode/nama), Catatan Medis, Nama Wali, No HP</span>
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const headers = ['NIS', 'NISN', 'Nama Lengkap', 'JK', 'Kelas', 'Catatan Medis', 'Nama Wali', 'No HP'];
-                const sampleClass = classes[0]?.code || '5-BINANGKIT';
-                const rows = [
-                  ['202605099', '0145005099', 'Bintang Pratama', 'L', sampleClass, '', 'Bapak Pratama', '6281234567890']
-                ];
-                downloadCsvFile('Template_Master_Siswa_Binekas.csv', headers, rows, { delimiter: csvDelimiter });
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
-            >
-              <FileDown className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-              <span>Unduh Templat Master Siswa</span>
-            </button>
+            <div className="flex flex-wrap items-end gap-2.5 shrink-0">
+              <div>
+                <label htmlFor={studentClassSelectId} className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                  Filter / Kelas Target
+                </label>
+                <select
+                  id={studentClassSelectId}
+                  value={selectedClass}
+                  onChange={(e) => {
+                    setSelectedClass(e.target.value);
+                    setStudentImportPreview(null);
+                  }}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-800 cursor-pointer"
+                >
+                  <option value="semua">Sesuai Kolom Kelas di Berkas</option>
+                  {classes.map((c) => {
+                    const cnt = students.filter((s) => s.class_id === c.id).length;
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({cnt} siswa)
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+              {canAddStudent && (
+                <button
+                  type="button"
+                  onClick={() => setAddStudentOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#76BC21] hover:bg-[#65A31B] text-white text-xs font-bold cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" aria-hidden="true" />
+                  <span>Tambah Siswa Satuan</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleDownloadStudentTemplate('csv')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <FileDown className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+                <span>Unduh Templat (.csv)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadStudentTemplate('xlsx')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#15803D]/30 bg-[#15803D]/8 text-xs font-bold text-[#15803D] hover:bg-[#15803D]/15 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                <span>Unduh Templat (.xlsx)</span>
+              </button>
+            </div>
           </div>
+
+          {selectedClassObj && (
+            <div className="rounded-xl border border-[#0099A8]/30 bg-[#0099A8]/8 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#006F7A]">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#0099A8] text-white font-bold text-[11px]">
+                  Kelas Aktif
+                </span>
+                <span>
+                  <strong>{selectedClassObj.name}</strong> (saat ini terdaftar{' '}
+                  <strong className="tabular-nums">{importScopedStudents.length} siswa</strong>).
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={forceTargetClass}
+                  onChange={(e) => {
+                    setForceTargetClass(e.target.checked);
+                    setStudentImportPreview(null);
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-[#0099A8] focus:ring-[#0099A8] cursor-pointer"
+                />
+                <span>Masukkan seluruh baris impor ke {selectedClassObj.name}</span>
+              </label>
+            </div>
+          )}
 
           <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-[#F8FAFC] p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-bold text-slate-800">Unggah file .CSV Master Siswa</p>
+              <p className="text-sm font-bold text-slate-800">
+                Unggah file CSV / Excel (.xlsx, .xls) Master Siswa {selectedClassObj ? `(${selectedClassObj.name})` : ''}
+              </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Siswa dengan NIS yang sama akan diperbarui otomatis (upsert).
+                Siswa dengan NIS yang sama akan diperbarui otomatis (upsert) dan langsung tersimpan ke database Supabase.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -951,25 +1326,21 @@ export default function CsvExportModule() {
                 ref={studentFileRef}
                 id="csv-student-upload"
                 type="file"
-                accept=".csv,.txt"
+                accept=".csv,.xlsx,.xls,.txt"
                 className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (!f) return;
-                  const reader = new FileReader();
-                  reader.onload = (ev) => {
-                    if (typeof ev.target?.result === 'string') {
-                      parseStudentMasterCsv(ev.target.result, f.name);
-                    }
-                  };
-                  reader.readAsText(f, 'UTF-8');
+                  if (f) {
+                    readSpreadsheetFile(f, parseStudentMasterData);
+                  }
+                  e.target.value = '';
                 }}
               />
               <label
                 htmlFor="csv-student-upload"
                 className="px-4 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] text-white text-xs font-bold cursor-pointer"
               >
-                Pilih File .CSV Siswa
+                Pilih File CSV / Excel Siswa
               </label>
             </div>
           </div>
@@ -1050,6 +1421,12 @@ export default function CsvExportModule() {
           )}
         </section>
       )}
+
+      <AddStudentModal
+        isOpen={addStudentOpen}
+        onClose={() => setAddStudentOpen(false)}
+        defaultClassId={selectedClass}
+      />
     </div>
   );
 }

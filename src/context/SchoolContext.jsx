@@ -1,19 +1,21 @@
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
 import { useAuth } from './AuthContext';
-import { getTodayJakartaIso } from '../utils/formatters';
+import { getTodayJakartaIso, combineDateAndWibTime } from '../utils/formatters';
 import {
   fetchActiveAcademicYear,
   fetchClasses,
   fetchStudents,
   fetchAcademicCalendar,
   findHolidayForDate,
-  importMasterStudents
+  importMasterStudents,
+  createSingleStudent,
+  bulkUpdateClassSchedules
 } from '../services/masterDataService';
 import {
   fetchDailyAttendance,
   saveSingleAttendance,
   bulkUpsertAttendance,
-  scanQrAttendance
+  syncClassTimesToDailyAttendance
 } from '../services/attendanceService';
 import { updateUksFollowUp } from '../services/reportService';
 import { sendParentNotification } from '../services/notificationService';
@@ -184,6 +186,7 @@ export function SchoolProvider({ children }) {
               nis: student.nis,
               nisn: student.nisn,
               full_name: student.full_name,
+              gender: student.gender,
               qr_token: student.qr_token,
               class_id: student.class_id
             },
@@ -215,24 +218,36 @@ export function SchoolProvider({ children }) {
     ]
   );
 
+  const getClassScheduleHHmm = useCallback(
+    (classId, fallbackClassObj = null) => {
+      const cls = classes.find((c) => c.id === classId) || fallbackClassObj;
+      const startHHmm = (cls?.school_start_time || '07:00:00').slice(0, 5);
+      const endHHmm = (cls?.school_end_time || '14:00:00').slice(0, 5);
+      return { startHHmm, endHHmm };
+    },
+    [classes]
+  );
+
   // Aksi: tandai semua siswa di daftar aktif Hadir (Bulk Upsert)
   const handleMarkClassPresent = useCallback(
     async (targetStudents) => {
       if (!Array.isArray(targetStudents) || targetStudents.length === 0) return;
       try {
-        const nowIso = new Date().toISOString();
         const records = targetStudents.map((s) => {
           const existing = dailyRecordsByStudentId[s.id];
+          const { startHHmm, endHHmm } = getClassScheduleHHmm(s.class_id, s.classes);
+          const defaultCheckIn = combineDateAndWibTime(selectedDate, startHHmm);
+          const defaultCheckOut = combineDateAndWibTime(selectedDate, endHHmm);
           return {
             studentId: s.id,
             classId: s.class_id,
             academicYearId: activeAcademicYear?.id || s.classes?.academic_year_id,
             attendanceDate: selectedDate,
             status: 'hadir',
-            checkInTime: existing?.check_in_time || nowIso,
-            checkOutTime: existing?.check_out_time || null,
+            checkInTime: existing?.check_in_time || defaultCheckIn,
+            checkOutTime: existing?.check_out_time || defaultCheckOut,
             lateMinutes: 0,
-            inputMethod: existing?.input_method || 'manual',
+            inputMethod: 'manual',
             notes: existing?.notes || null,
             healthNotes: null,
             correctionReason: existing?.id ? 'Penandaan Hadir Massal Kelas' : null
@@ -245,7 +260,7 @@ export function SchoolProvider({ children }) {
         addToast(
           'success',
           'Semua Siswa Ditandai Hadir',
-          `${targetStudents.length} siswa pada daftar aktif diperbarui di Supabase.`
+          `${targetStudents.length} siswa tercatat Hadir dengan jam masuk & pulang sesuai jadwal kelas.`
         );
       } catch (err) {
         addToast('error', 'Gagal Tandai Hadir Massal', translateSupabaseError(err));
@@ -253,6 +268,7 @@ export function SchoolProvider({ children }) {
     },
     [
       dailyRecordsByStudentId,
+      getClassScheduleHHmm,
       activeAcademicYear?.id,
       selectedDate,
       refreshDailyAttendance,
@@ -261,43 +277,84 @@ export function SchoolProvider({ children }) {
     ]
   );
 
-  // Aksi: scan QR Code via RPC `scan_qr_attendance`
-  const handleScanQr = useCallback(
-    async (qrToken, mode = 'auto') => {
+  // Aksi: Admin IT memperbarui jam masuk & pulang kelas (+ opsional sinkronisasi ke tanggal terpilih)
+  const handleUpdateClassSchedules = useCallback(
+    async (updates, { syncToDate = false, targetDate = selectedDate } = {}) => {
       try {
-        const result = await scanQrAttendance(qrToken, mode);
-        await refreshDailyAttendance();
+        const updatedClasses = await bulkUpdateClassSchedules(updates);
+
+        if (syncToDate && targetDate) {
+          for (const cls of updatedClasses) {
+            const startHHmm = (cls.school_start_time || '07:00:00').slice(0, 5);
+            const endHHmm = (cls.school_end_time || '14:00:00').slice(0, 5);
+            await syncClassTimesToDailyAttendance({
+              attendanceDate: targetDate,
+              classId: cls.id,
+              checkInTime: combineDateAndWibTime(targetDate, startHHmm),
+              checkOutTime: combineDateAndWibTime(targetDate, endHHmm)
+            });
+          }
+        }
+
+        await refreshMasterData();
+        if (syncToDate) {
+          await refreshDailyAttendance();
+        }
         bumpDataVersion();
-        addToast('success', 'Scan QR Berhasil', result?.message || 'Absensi QR berhasil dicatat.');
-        return { ok: true, result };
+        addToast(
+          'success',
+          'Jam Sekolah Diperbarui',
+          syncToDate
+            ? `${updatedClasses.length} kelas diperbarui dan jam absensi tanggal ${targetDate} ikut diselaraskan.`
+            : `${updatedClasses.length} jadwal jam masuk & pulang kelas berhasil disimpan.`
+        );
+        return { ok: true, data: updatedClasses };
       } catch (err) {
-        const msg = translateSupabaseError(err, 'Gagal memindai QR siswa.');
-        addToast('error', 'Scan QR Ditolak', msg);
+        const msg = translateSupabaseError(err, 'Gagal memperbarui jadwal jam sekolah.');
+        addToast('error', 'Pembaruan Jadwal Ditolak', msg);
         return { ok: false, error: msg };
       }
     },
-    [refreshDailyAttendance, bumpDataVersion, addToast]
+    [selectedDate, refreshMasterData, refreshDailyAttendance, bumpDataVersion, addToast]
   );
 
-  // Aksi: Impor CSV absensi harian
+  // Aksi: Impor CSV absensi harian / mingguan / bulanan
   const handleCommitCsvAttendanceImport = useCallback(
     async (dateIso, validRows) => {
       try {
-        const records = validRows.map((r) => ({
-          studentId: r.student.id,
-          classId: r.student.class_id,
-          academicYearId: activeAcademicYear?.id || r.student.classes?.academic_year_id,
-          attendanceDate: dateIso,
-          status: r.status,
-          lateMinutes: r.lateMinutes || 0,
-          inputMethod: 'manual',
-          notes: r.note || null,
-          healthNotes: r.healthNote || null,
-          correctionReason: 'Impor presensi harian melalui file CSV'
-        }));
+        const records = validRows.map((r) => {
+          const rowDate = r.attendanceDate || dateIso;
+          const { startHHmm, endHHmm } = getClassScheduleHHmm(r.student.class_id, r.student.classes);
+          const isPresentLike = r.status === 'hadir' || r.status === 'terlambat' || r.status === 'pulang_awal';
+          const resolvedCheckIn = r.checkInHHmm
+            ? combineDateAndWibTime(rowDate, r.checkInHHmm)
+            : isPresentLike
+            ? combineDateAndWibTime(rowDate, startHHmm)
+            : null;
+          const resolvedCheckOut = r.checkOutHHmm
+            ? combineDateAndWibTime(rowDate, r.checkOutHHmm)
+            : r.status === 'hadir' || r.status === 'terlambat'
+            ? combineDateAndWibTime(rowDate, endHHmm)
+            : null;
+
+          return {
+            studentId: r.student.id,
+            classId: r.student.class_id,
+            academicYearId: activeAcademicYear?.id || r.student.classes?.academic_year_id,
+            attendanceDate: rowDate,
+            status: r.status,
+            checkInTime: resolvedCheckIn,
+            checkOutTime: resolvedCheckOut,
+            lateMinutes: r.lateMinutes || 0,
+            inputMethod: 'manual',
+            notes: r.note || null,
+            healthNotes: r.healthNote || null,
+            correctionReason: 'Impor presensi melalui file CSV'
+          };
+        });
 
         await bulkUpsertAttendance(records);
-        if (dateIso === selectedDate) {
+        if (records.some((rec) => rec.attendanceDate === selectedDate)) {
           await refreshDailyAttendance();
         }
         bumpDataVersion();
@@ -312,7 +369,29 @@ export function SchoolProvider({ children }) {
         return false;
       }
     },
-    [activeAcademicYear?.id, selectedDate, refreshDailyAttendance, bumpDataVersion, addToast]
+    [getClassScheduleHHmm, activeAcademicYear?.id, selectedDate, refreshDailyAttendance, bumpDataVersion, addToast]
+  );
+
+  // Aksi: Tambah satu siswa secara manual (guru/wali kelas atau admin)
+  const handleCreateStudent = useCallback(
+    async (studentPayload) => {
+      try {
+        const created = await createSingleStudent(studentPayload);
+        await refreshMasterData();
+        bumpDataVersion();
+        addToast(
+          'success',
+          'Siswa Berhasil Ditambahkan',
+          `${created.full_name} (NIS: ${created.nis}) telah tersimpan ke database.`
+        );
+        return { ok: true, data: created };
+      } catch (err) {
+        const msg = translateSupabaseError(err, 'Gagal menambahkan siswa baru.');
+        addToast('error', 'Penambahan Siswa Gagal', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [refreshMasterData, bumpDataVersion, addToast]
   );
 
   // Aksi: Impor Master Siswa CSV (admin_tu / admin_it)
@@ -409,9 +488,10 @@ export function SchoolProvider({ children }) {
     refreshDailyAttendance,
     handleSaveAttendance,
     handleMarkClassPresent,
-    handleScanQr,
+    handleUpdateClassSchedules,
     handleCommitCsvAttendanceImport,
     handleCommitCsvStudentsImport,
+    handleCreateStudent,
     handleUpdateUksRecord,
     handleSendParentNotification,
     handleLogout,

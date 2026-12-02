@@ -64,7 +64,8 @@ export async function fetchStudents({ classId = null, includeParents = true } = 
     .from('students')
     .select(selectClause)
     .eq('is_active', true)
-    .order('full_name', { ascending: true });
+    .order('full_name', { ascending: true })
+    .range(0, 4999);
 
   if (classId) {
     query = query.eq('class_id', classId);
@@ -148,4 +149,107 @@ export async function importMasterStudents(studentRows, batchId = null) {
   }
 
   return data || [];
+}
+
+/**
+ * Menambahkan satu siswa baru secara manual (`public.students`) oleh guru/wali kelas atau admin.
+ */
+export async function createSingleStudent({
+  nis,
+  nisn = null,
+  fullName,
+  gender = 'L',
+  birthDate = null,
+  classId,
+  medicalNotes = null,
+  emergencyContactName = null,
+  emergencyContactPhone = null
+}) {
+  const supabase = requireSupabase();
+  const cleanNis = String(nis || '').trim();
+  const cleanName = String(fullName || '').trim();
+
+  if (!cleanNis) throw new Error('NIS wajib diisi.');
+  if (!cleanName) throw new Error('Nama lengkap siswa wajib diisi.');
+  if (!classId) throw new Error('Kelas siswa wajib dipilih.');
+
+  const payload = {
+    nis: cleanNis,
+    nisn: nisn ? String(nisn).trim() : null,
+    full_name: cleanName,
+    gender: gender === 'P' ? 'P' : 'L',
+    birth_date: birthDate || null,
+    class_id: classId,
+    medical_notes: medicalNotes ? String(medicalNotes).trim() : null,
+    emergency_contact_name: emergencyContactName ? String(emergencyContactName).trim() : null,
+    emergency_contact_phone: emergencyContactPhone ? String(emergencyContactPhone).trim() : null,
+    is_active: true,
+    imported_batch_id: `MANUAL-${new Date().toISOString().slice(0, 10)}`
+  };
+
+  const { data, error } = await supabase
+    .from('students')
+    .insert(payload)
+    .select('id, nis, nisn, full_name, gender, class_id')
+    .single();
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'Gagal menambahkan data siswa baru.'));
+  }
+
+  return data;
+}
+
+/**
+ * Memperbarui jam masuk (school_start_time) dan jam pulang (school_end_time)
+ * untuk satu atau banyak kelas oleh Admin IT.
+ */
+export async function updateClassSchedule(classId, { schoolStartTime, schoolEndTime }) {
+  const supabase = requireSupabase();
+  if (!classId) throw new Error('ID kelas wajib diisi.');
+
+  const normalizeTime = (t) => {
+    const clean = String(t || '').trim();
+    if (!/^\d{2}:\d{2}(:\d{2})?$/.test(clean)) {
+      throw new Error(`Format waktu "${t}" tidak valid (gunakan HH:mm).`);
+    }
+    return clean.length === 5 ? `${clean}:00` : clean;
+  };
+
+  const start = normalizeTime(schoolStartTime);
+  const end = normalizeTime(schoolEndTime);
+  if (end <= start) {
+    throw new Error('Jam pulang harus lebih akhir daripada jam masuk.');
+  }
+
+  const { data, error } = await supabase
+    .from('classes')
+    .update({
+      school_start_time: start,
+      school_end_time: end
+    })
+    .eq('id', classId)
+    .select('id, academic_year_id, code, name, grade_level, phase, school_start_time, school_end_time, is_active')
+    .single();
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'Gagal memperbarui jam masuk dan jam pulang kelas.'));
+  }
+
+  return data;
+}
+
+export async function bulkUpdateClassSchedules(updates = []) {
+  if (!Array.isArray(updates) || updates.length === 0) {
+    throw new Error('Tidak ada perubahan jadwal kelas untuk disimpan.');
+  }
+  const results = [];
+  for (const item of updates) {
+    const updated = await updateClassSchedule(item.classId, {
+      schoolStartTime: item.schoolStartTime,
+      schoolEndTime: item.schoolEndTime
+    });
+    results.push(updated);
+  }
+  return results;
 }

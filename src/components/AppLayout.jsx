@@ -17,7 +17,8 @@ import {
   History,
   HeartPulse,
   Home,
-  LogOut
+  LogOut,
+  Clock
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { getInitials } from '../utils/formatters';
@@ -26,19 +27,31 @@ import BinekasLogo from './BinekasLogo';
 const PAGE_META = {
   absensi_harian: {
     title: 'Input Kehadiran Harian',
-    subtitle: 'Catat presensi harian, scan QR Code, atau koreksi kehadiran siswa'
+    subtitle: 'Catat presensi manual harian atau koreksi kehadiran siswa'
   },
   export_csv: {
-    title: 'Export CSV & Impor Data',
-    subtitle: 'Unduh laporan Excel/Sheets dan impor data presensi atau master siswa'
+    title: 'Export CSV & Impor Harian',
+    subtitle: 'Unduh laporan presensi harian dan impor data absensi atau master siswa'
+  },
+  export_csv_harian: {
+    title: 'Export CSV & Impor Harian',
+    subtitle: 'Unduh laporan presensi harian dan impor data absensi atau master siswa'
   },
   rekap_bulanan: {
     title: 'Rekap Bulanan',
     subtitle: 'Ringkasan akumulasi kehadiran bulanan per kelas dan fase'
   },
+  export_csv_bulanan: {
+    title: 'Export CSV & Impor Bulanan',
+    subtitle: 'Halaman terpisah untuk ekspor rekap bulanan dan impor CSV absensi bulanan'
+  },
   weekly_report: {
     title: 'Laporan Mingguan & WhatsApp',
     subtitle: 'Pemantauan mingguan dan pengiriman laporan ke orang tua siswa'
+  },
+  export_csv_mingguan: {
+    title: 'Export CSV & Impor Mingguan',
+    subtitle: 'Halaman terpisah untuk ekspor laporan mingguan dan impor CSV absensi mingguan'
   },
   rapor_report: {
     title: 'Raport & Pemantauan Siswa',
@@ -51,6 +64,10 @@ const PAGE_META = {
   teachers: {
     title: 'Manajemen Akun & Guru',
     subtitle: 'Kelola pengguna 7 peran, wali kelas, dan status keaktifan akun'
+  },
+  schedule_settings: {
+    title: 'Pengaturan Jam Masuk & Pulang',
+    subtitle: 'Kontrol jadwal jam masuk dan pulang per kelas agar otomatis tercatat pada absensi'
   },
   parent_portal: {
     title: 'Portal Orang Tua Siswa',
@@ -74,15 +91,61 @@ export default function AppLayout({ children }) {
   const [isPinned, setIsPinned] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  const isInputGroupActive =
-    activeModule === 'absensi_harian' || activeModule === 'export_csv';
-  const [inputMenuOpen, setInputMenuOpen] = useState(() => isInputGroupActive);
+  const navGroups = useMemo(() => {
+    if (currentRole.isParentPortal || profile?.role === 'uks') return [];
+    const groups = [];
+    if (currentRole.canAccessAttendance) {
+      groups.push({
+        key: 'input',
+        label: 'Input Absensi',
+        Icon: ClipboardCheck,
+        children: [
+          { id: 'absensi_harian', label: 'Input Kehadiran Harian', Icon: UserCheck },
+          { id: 'export_csv_harian', label: 'Export CSV & Impor', Icon: FileSpreadsheet }
+        ]
+      });
+    }
+    if (currentRole.canAccessMonthly) {
+      groups.push({
+        key: 'monthly',
+        label: 'Rekap Bulanan',
+        Icon: BarChart3,
+        children: [
+          { id: 'rekap_bulanan', label: 'Lihat Rekap Bulanan', Icon: BarChart3 },
+          { id: 'export_csv_bulanan', label: 'Export CSV & Impor', Icon: FileSpreadsheet }
+        ]
+      });
+    }
+    if (currentRole.canAccessWeekly) {
+      groups.push({
+        key: 'weekly',
+        label: 'Laporan Mingguan',
+        Icon: CalendarRange,
+        children: [
+          { id: 'weekly_report', label: 'Lihat Laporan Mingguan', Icon: CalendarRange },
+          { id: 'export_csv_mingguan', label: 'Export CSV & Impor', Icon: FileSpreadsheet }
+        ]
+      });
+    }
+    return groups;
+  }, [currentRole, profile?.role]);
+
+  const normalizedActiveModule = activeModule === 'export_csv' ? 'export_csv_harian' : activeModule;
+
+  const [openGroups, setOpenGroups] = useState({
+    input: true,
+    monthly: false,
+    weekly: false
+  });
 
   useEffect(() => {
-    if (isInputGroupActive) {
-      setInputMenuOpen(true);
+    const matched = navGroups.find((g) =>
+      g.children.some((c) => c.id === normalizedActiveModule)
+    );
+    if (matched) {
+      setOpenGroups((prev) => (prev[matched.key] ? prev : { ...prev, [matched.key]: true }));
     }
-  }, [isInputGroupActive]);
+  }, [navGroups, normalizedActiveModule]);
 
   useEffect(() => {
     if (!mobileDrawerOpen) return undefined;
@@ -138,19 +201,20 @@ export default function AppLayout({ children }) {
     }
   };
 
-  const handleToggleInputMenu = (expanded, isMobile) => {
+  const handleToggleGroup = (group, expanded, isMobile) => {
+    const isGroupActive = group.children.some((c) => c.id === normalizedActiveModule);
     if (!isMobile && !expanded) {
       setIsHovered(true);
-      setInputMenuOpen(true);
-      if (!isInputGroupActive) {
-        setActiveModule('absensi_harian');
+      setOpenGroups((prev) => ({ ...prev, [group.key]: true }));
+      if (!isGroupActive) {
+        setActiveModule(group.children[0].id);
       }
       return;
     }
-    setInputMenuOpen((prev) => !prev);
+    setOpenGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }));
   };
 
-  // Menyusun daftar menu secara ketat berdasarkan izin RBAC peran aktif
+  // Menyusun daftar menu tingkat atas lainnya secara ketat berdasarkan izin RBAC peran aktif
   const primaryMenuItems = useMemo(() => {
     if (currentRole.isParentPortal) {
       return [{ id: 'parent_portal', label: 'Portal Orang Tua', Icon: Home }];
@@ -161,12 +225,6 @@ export default function AppLayout({ children }) {
     }
 
     const items = [];
-    if (currentRole.canAccessMonthly) {
-      items.push({ id: 'rekap_bulanan', label: 'Rekap Bulanan', Icon: BarChart3 });
-    }
-    if (currentRole.canAccessWeekly) {
-      items.push({ id: 'weekly_report', label: 'Laporan Mingguan', Icon: CalendarRange });
-    }
     if (currentRole.canAccessRaport) {
       items.push({ id: 'rapor_report', label: 'Raport & Pemantauan', Icon: Award });
     }
@@ -176,15 +234,13 @@ export default function AppLayout({ children }) {
     if (currentRole.canManageUsers) {
       items.push({ id: 'teachers', label: 'Manajemen Akun', Icon: GraduationCap });
     }
+    if (currentRole.canManageSchedule) {
+      items.push({ id: 'schedule_settings', label: 'Jam Masuk & Pulang', Icon: Clock });
+    }
     return items;
   }, [currentRole, profile?.role]);
 
-  const showAttendanceDropdown =
-    !currentRole.isParentPortal && profile?.role !== 'uks' && currentRole.canAccessAttendance;
-
   const renderNavItems = ({ expanded, isMobile = false }) => {
-    const showDropdownChildren = expanded && inputMenuOpen;
-
     return (
       <nav aria-label="Menu utama aplikasi" className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
         {expanded && (
@@ -193,99 +249,94 @@ export default function AppLayout({ children }) {
           </p>
         )}
 
-        {/* Menu Induk: Input Absensi (Dropdown Accordion) */}
-        {showAttendanceDropdown && (
-          <div>
-            <button
-              type="button"
-              onClick={() => handleToggleInputMenu(expanded, isMobile)}
-              aria-expanded={showDropdownChildren}
-              aria-label={!expanded ? 'Input Absensi' : undefined}
-              title={!expanded ? 'Input Absensi' : undefined}
-              className={`flex items-center rounded-xl transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
-                expanded ? 'w-full px-3 py-2.5 justify-between gap-2.5' : 'w-12 h-11 mx-auto justify-center'
-              } ${
-                isInputGroupActive
-                  ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-semibold'
-              }`}
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <ClipboardCheck
-                  className={`w-5 h-5 shrink-0 ${
-                    isInputGroupActive ? 'text-[#0099A8]' : 'text-slate-500'
-                  }`}
-                  aria-hidden="true"
-                />
-                {expanded && <span className="text-sm truncate">Input Absensi</span>}
-              </span>
+        {/* Menu Induk Dropdown Accordion (Input Absensi, Rekap Bulanan, Laporan Mingguan) */}
+        {navGroups.map((group) => {
+          const GroupIcon = group.Icon;
+          const isGroupActive = group.children.some((c) => c.id === normalizedActiveModule);
+          const isGroupOpen = Boolean(openGroups[group.key]);
+          const showChildren = expanded && isGroupOpen;
 
-              {expanded && (
-                <ChevronDown
-                  className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-200 ${
-                    inputMenuOpen ? 'rotate-180 text-[#0099A8]' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            <div
-              className={`grid transition-all duration-200 ease-out ${
-                showDropdownChildren
-                  ? 'grid-rows-[1fr] opacity-100 mt-1'
-                  : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-              }`}
-              aria-hidden={!showDropdownChildren}
-            >
-              <div className="overflow-hidden">
-                <div className="ml-5 pl-3 border-l-2 border-[#0099A8]/30 space-y-1 py-0.5">
-                  <button
-                    type="button"
-                    tabIndex={showDropdownChildren ? 0 : -1}
-                    onClick={() => handleSelectModule('absensi_harian', isMobile)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
-                      activeModule === 'absensi_harian'
-                        ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+          return (
+            <div key={group.key}>
+              <button
+                type="button"
+                onClick={() => handleToggleGroup(group, expanded, isMobile)}
+                aria-expanded={showChildren}
+                aria-label={!expanded ? group.label : undefined}
+                title={!expanded ? group.label : undefined}
+                className={`flex items-center rounded-xl transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                  expanded ? 'w-full px-3 py-2.5 justify-between gap-2.5' : 'w-12 h-11 mx-auto justify-center'
+                } ${
+                  isGroupActive
+                    ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-semibold'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <GroupIcon
+                    className={`w-5 h-5 shrink-0 ${
+                      isGroupActive ? 'text-[#0099A8]' : 'text-slate-500'
                     }`}
-                  >
-                    <UserCheck
-                      className={`w-4 h-4 shrink-0 ${
-                        activeModule === 'absensi_harian' ? 'text-[#0099A8]' : 'text-slate-400'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">Input Kehadiran Harian</span>
-                  </button>
+                    aria-hidden="true"
+                  />
+                  {expanded && <span className="text-sm truncate">{group.label}</span>}
+                </span>
 
-                  <button
-                    type="button"
-                    tabIndex={showDropdownChildren ? 0 : -1}
-                    onClick={() => handleSelectModule('export_csv', isMobile)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
-                      activeModule === 'export_csv'
-                        ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+                {expanded && (
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                      isGroupOpen ? 'rotate-180 text-[#0099A8]' : ''
                     }`}
-                  >
-                    <FileSpreadsheet
-                      className={`w-4 h-4 shrink-0 ${
-                        activeModule === 'export_csv' ? 'text-[#0099A8]' : 'text-slate-400'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">Export CSV &amp; Impor</span>
-                  </button>
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <div
+                className={`grid transition-all duration-200 ease-out ${
+                  showChildren
+                    ? 'grid-rows-[1fr] opacity-100 mt-1'
+                    : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                }`}
+                aria-hidden={!showChildren}
+              >
+                <div className="overflow-hidden">
+                  <div className="ml-5 pl-3 border-l-2 border-[#0099A8]/30 space-y-1 py-0.5">
+                    {group.children.map((child) => {
+                      const ChildIcon = child.Icon;
+                      const isChildActive = normalizedActiveModule === child.id;
+                      return (
+                        <button
+                          key={child.id}
+                          type="button"
+                          tabIndex={showChildren ? 0 : -1}
+                          onClick={() => handleSelectModule(child.id, isMobile)}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                            isChildActive
+                              ? 'bg-[#0099A8]/12 text-[#006F7A] font-bold'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+                          }`}
+                        >
+                          <ChildIcon
+                            className={`w-4 h-4 shrink-0 ${
+                              isChildActive ? 'text-[#0099A8]' : 'text-slate-400'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{child.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })}
 
         {/* Menu Tingkat Atas Lainnya */}
         {primaryMenuItems.map(({ id, label, Icon }) => {
-          const isActive = activeModule === id;
+          const isActive = normalizedActiveModule === id;
           return (
             <button
               key={id}

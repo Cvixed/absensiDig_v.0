@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   Clock,
   CalendarX2,
-  FileSpreadsheet,
+  GraduationCap,
   SearchX,
   RotateCcw,
   Loader2,
@@ -21,7 +21,7 @@ import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
  * Modul Rekapitulasi Bulanan terhubung ke view `public.v_monthly_attendance_report`.
  */
 export default function MonthlyRecapModule() {
-  const { classes, students, dataVersion, setActiveModule, addToast } = useSchool();
+  const { classes, students, dataVersion, addToast } = useSchool();
   const monthOptions = useMemo(() => getRecentMonthOptions(6), []);
 
   const [selectedMonth, setSelectedMonth] = useState(monthOptions[0].id);
@@ -81,6 +81,35 @@ export default function MonthlyRecapModule() {
     setSelectedClass('semua');
     setSearchQuery('');
   };
+
+  const studentLookup = useMemo(() => {
+    const map = {};
+    students.forEach((s) => {
+      map[s.id] = s;
+    });
+    return map;
+  }, [students]);
+
+  const scopedStudentsCount = useMemo(() => {
+    return students.filter((s) => {
+      const clsPhase = s.classes?.phase || '';
+      const matchPhase = selectedPhase === 'semua' || clsPhase === selectedPhase;
+      const matchClass = selectedClass === 'semua' || s.class_id === selectedClass;
+      return matchPhase && matchClass;
+    }).length;
+  }, [students, selectedPhase, selectedClass]);
+
+  const activeClassObj = classes.find((c) => c.id === selectedClass);
+  const activeClassTitle = activeClassObj
+    ? activeClassObj.name
+    : selectedPhase !== 'semua'
+    ? formatPhaseLabel(selectedPhase)
+    : `Semua Kelas (${classes.length} Kelas)`;
+  const activeClassPhaseLabel = activeClassObj
+    ? formatPhaseLabel(activeClassObj.phase)
+    : selectedPhase !== 'semua'
+    ? 'Filter Fase Aktif'
+    : 'Seluruh Fase Sekolah';
 
   const filteredData = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -144,47 +173,75 @@ export default function MonthlyRecapModule() {
   return (
     <div className="space-y-5">
       {/* Header Rekap Bulanan */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#0099A8]/10 text-[#006F7A] border border-[#0099A8]/25">
-            <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Rekapitulasi Kehadiran Bulanan</span>
-          </span>
-          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B] mt-2">
-            Rekap Kehadiran Siswa per Bulan
-          </h1>
-          <p className="text-xs sm:text-sm text-[#334155] mt-1">
-            Data agregasi real-time dari pencatatan harian termasuk perhitungan hari efektif kalender akademik.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <label htmlFor="monthly-period-select" className="sr-only">
-              Pilih Periode Bulan
-            </label>
-            <select
-              id="monthly-period-select"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs sm:text-sm font-bold text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] cursor-pointer"
-            >
-              {monthOptions.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#0099A8]/10 text-[#006F7A] border border-[#0099A8]/25">
+              <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Rekapitulasi Kehadiran Bulanan</span>
+            </span>
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B] mt-2">
+              Rekap Kehadiran Siswa per Bulan
+            </h1>
+            <p className="text-xs sm:text-sm text-[#334155] mt-1">
+              Data agregasi real-time dari pencatatan harian termasuk perhitungan hari efektif kalender akademik.
+            </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveModule('export_csv')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#0099A8]/35 bg-[#0099A8]/10 hover:bg-[#0099A8]/16 text-[#006F7A] font-bold text-xs sm:text-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-          >
-            <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-            <span>Export CSV di Halaman Rekap</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div>
+              <label htmlFor="monthly-period-select" className="sr-only">
+                Pilih Periode Bulan
+              </label>
+              <select
+                id="monthly-period-select"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="min-h-[42px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs sm:text-sm font-bold text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] cursor-pointer"
+              >
+                {monthOptions.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Banner Indikator Kelas Aktif */}
+        <div
+          role="region"
+          aria-label="Kelas aktif saat ini"
+          className="rounded-2xl bg-gradient-to-r from-[#006F7A] to-[#008C9A] text-white p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#005B64]"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-6 h-6 text-white" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                Sedang Melihat Rekap Kelas
+              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <span className="font-display text-lg sm:text-xl font-extrabold text-white truncate">
+                  {activeClassTitle}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/20 text-white border border-white/25">
+                  {activeClassPhaseLabel}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0 tabular-nums">
+            <span className="px-3 py-1.5 rounded-xl bg-white/15 border border-white/25 text-xs font-bold text-white">
+              Periode {monthObj.label}
+            </span>
+            <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white text-[#006F7A] text-xs font-extrabold">
+              {scopedStudentsCount} Siswa
+            </span>
+          </div>
         </div>
       </div>
 
@@ -196,7 +253,7 @@ export default function MonthlyRecapModule() {
         onClassChange={handleClassChange}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        totalCount={students.length}
+        totalCount={reportRows.length}
         filteredCount={filteredData.length}
       />
 
@@ -371,6 +428,7 @@ export default function MonthlyRecapModule() {
               <thead>
                 <tr className="bg-[#F8FAFC] border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
                   <th className="py-3 px-4 font-bold">Siswa &amp; NIS</th>
+                  <th className="py-3 px-3 font-bold text-center">JK</th>
                   <th className="py-3 px-4 font-bold">Kelas</th>
                   <th className="py-3 px-3 font-bold text-center text-[#3F6B0B]">H</th>
                   <th className="py-3 px-3 font-bold text-center text-[#B54708]">T</th>
@@ -384,6 +442,7 @@ export default function MonthlyRecapModule() {
               <tbody className="divide-y divide-slate-100">
                 {filteredData.map((s) => {
                   const pct = Number(s.attendance_rate_pct || 0);
+                  const gender = s.gender || studentLookup[s.student_id]?.gender;
                   const pctStyle =
                     pct >= 90
                       ? 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35'
@@ -410,6 +469,23 @@ export default function MonthlyRecapModule() {
                         <p className="text-[11px] text-slate-500 tabular-nums">
                           NIS: {s.nis} {s.nisn ? `• NISN: ${s.nisn}` : ''}
                         </p>
+                      </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        {gender ? (
+                          <span
+                            title={gender === 'P' ? 'Perempuan' : 'Laki-laki'}
+                            aria-label={gender === 'P' ? 'Perempuan' : 'Laki-laki'}
+                            className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-extrabold border ${
+                              gender === 'P'
+                                ? 'bg-rose-50 text-[#9F1239] border-rose-200'
+                                : 'bg-[#29ABE2]/12 text-[#0369A1] border-[#29ABE2]/30'
+                            }`}
+                          >
+                            {gender === 'P' ? 'P' : 'L'}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/30">

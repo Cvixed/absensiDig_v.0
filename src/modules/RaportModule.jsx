@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   Printer,
   Download,
-  FileSpreadsheet,
   ChevronLeft,
   ChevronRight,
   HeartPulse,
@@ -121,7 +120,6 @@ export default function RaportModule() {
     students,
     selectedDate,
     dataVersion,
-    setActiveModule,
     addToast
   } = useSchool();
 
@@ -235,9 +233,15 @@ export default function RaportModule() {
   const activeStudentWeeks = useMemo(() => {
     if (!activeRow) return [];
     return weeklyRows
-      .filter((w) => w.student_id === activeRow.student_id)
+      .filter(
+        (w) =>
+          w.student_id === activeRow.student_id &&
+          (!selectedMonth ||
+            w.week_start?.startsWith(selectedMonth) ||
+            w.week_end?.startsWith(selectedMonth))
+      )
       .sort((a, b) => a.week_start.localeCompare(b.week_start));
-  }, [weeklyRows, activeRow]);
+  }, [weeklyRows, activeRow, selectedMonth]);
 
   const availableTabs = useMemo(() => {
     if (isUksOnly) {
@@ -324,7 +328,7 @@ export default function RaportModule() {
                 aria-label="Pilih bulan raport"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs sm:text-sm font-bold text-[#1E293B]"
+                className="min-h-[42px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs sm:text-sm font-bold text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] cursor-pointer"
               >
                 {monthOptions.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -332,15 +336,6 @@ export default function RaportModule() {
                   </option>
                 ))}
               </select>
-
-              <button
-                type="button"
-                onClick={() => setActiveModule('export_csv')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-[#1E293B] text-xs sm:text-sm font-bold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                <span>Buka Ekspor CSV</span>
-              </button>
             </div>
           )}
         </div>
@@ -578,11 +573,17 @@ export default function RaportModule() {
                   </div>
                   <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs sm:text-sm">
                     <div>
-                      <p className="text-[11px] font-semibold uppercase text-slate-500">Nama Lengkap</p>
+                      <p className="text-[11px] font-semibold uppercase text-slate-600">Nama Lengkap</p>
                       <p className="font-bold text-[#1E293B] mt-0.5">{activeRow.student_name}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {activeRow.gender === 'P' ? 'Perempuan' : 'Laki-laki'}
-                      </p>
+                      {(() => {
+                        const gender = activeRow.gender || activeStudentMaster?.gender;
+                        return (
+                          <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                            Jenis Kelamin:{' '}
+                            {gender === 'P' ? 'Perempuan' : gender === 'L' ? 'Laki-laki' : '-'}
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div>
                       <p className="text-[11px] font-semibold uppercase text-slate-500">NIS / NISN</p>
@@ -693,6 +694,18 @@ export default function RaportModule() {
                             </div>
                             <span className="sm:col-span-3 sm:text-right text-xs font-bold text-slate-600 tabular-nums">
                               {wk.attendance_rate_pct}% hadir
+                              <span className="ml-1.5 font-medium text-slate-500">
+                                ({[
+                                  wk.hadir_count > 0 && `${wk.hadir_count}H`,
+                                  wk.terlambat_count > 0 && `${wk.terlambat_count}T`,
+                                  wk.sakit_count > 0 && `${wk.sakit_count}S`,
+                                  wk.izin_count > 0 && `${wk.izin_count}I`,
+                                  wk.alpa_count > 0 && `${wk.alpa_count}A`,
+                                  wk.pulang_awal_count > 0 && `${wk.pulang_awal_count}P`
+                                ]
+                                  .filter(Boolean)
+                                  .join(', ')})
+                              </span>
                             </span>
                           </div>
                         );
@@ -877,14 +890,6 @@ export default function RaportModule() {
                 Agregasi resmi berdasarkan hari efektif kalender akademik SD Binekas.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveModule('export_csv')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] text-white text-xs font-bold cursor-pointer"
-            >
-              <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-              <span>Ekspor CSV Laporan Dinas</span>
-            </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">

@@ -300,6 +300,15 @@ CREATE POLICY "students_manage_admin" ON public.students
     USING (public.get_my_role() IN ('admin_it', 'admin_tu'))
     WITH CHECK (public.get_my_role() IN ('admin_it', 'admin_tu'));
 
+-- Tim Kelas / Wali Kelas dapat menambahkan siswa satuan pada kelas yang diampunya
+DROP POLICY IF EXISTS "students_insert_homeroom" ON public.students;
+CREATE POLICY "students_insert_homeroom" ON public.students
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        public.get_my_role() = 'tim_kelas'
+        AND public.is_homeroom_teacher(class_id)
+    );
+
 -- ----------------------------------------------------------------------------
 -- 8. RLS Policies: public.student_parents
 -- ----------------------------------------------------------------------------

@@ -25,10 +25,14 @@ DECLARE
     v_ortu_rafli_id    CONSTANT uuid := '00000000-0000-0000-0000-000000000107';
     v_ortu_cantika_id  CONSTANT uuid := '00000000-0000-0000-0000-000000000108';
 
-    -- Deterministic UUIDs: Academic Year & Classes
+    -- Deterministic UUIDs: Academic Year & Classes (Kelas 1-6: Fase A, Fase B, Fase C)
     v_ay_id            CONSTANT uuid := '00000000-0000-0000-0000-000000000201';
-    v_class_5bin_id    CONSTANT uuid := '00000000-0000-0000-0000-000000000301';
+    v_class_1_id       CONSTANT uuid := '00000000-0000-0000-0000-000000000303';
+    v_class_2_id       CONSTANT uuid := '00000000-0000-0000-0000-000000000304';
+    v_class_3_id       CONSTANT uuid := '00000000-0000-0000-0000-000000000305';
     v_class_4som_id    CONSTANT uuid := '00000000-0000-0000-0000-000000000302';
+    v_class_5bin_id    CONSTANT uuid := '00000000-0000-0000-0000-000000000301';
+    v_class_6_id       CONSTANT uuid := '00000000-0000-0000-0000-000000000306';
 
     -- Deterministic UUIDs: 5 Pilot Students (Kelas 5 Binangkit) + 1 Control Student (Kelas 4 Somantri)
     v_st_rafli_id      CONSTANT uuid := '00000000-0000-0000-0000-000000000401'; -- Terlambat 3x (Alert)
@@ -149,8 +153,12 @@ BEGIN
 
     INSERT INTO public.classes (id, academic_year_id, code, name, grade_level, phase, school_start_time, school_end_time)
     VALUES
-        (v_class_5bin_id, v_ay_id, '5-BINANGKIT', 'Kelas 5 Binangkit', 5, 'fase_c', TIME '07:00:00', TIME '14:00:00'),
-        (v_class_4som_id, v_ay_id, '4-SOMANTRI',  'Kelas 4 Somantri',  4, 'fase_b', TIME '07:00:00', TIME '13:30:00')
+        (v_class_1_id,    v_ay_id, '1-KELAS-1',   'Kelas 1',           1, 'fase_a', TIME '07:00:00', TIME '12:00:00'),
+        (v_class_2_id,    v_ay_id, '2-KELAS-2',   'Kelas 2',           2, 'fase_a', TIME '07:00:00', TIME '12:00:00'),
+        (v_class_3_id,    v_ay_id, '3-KELAS-3',   'Kelas 3',           3, 'fase_b', TIME '07:00:00', TIME '13:00:00'),
+        (v_class_4som_id, v_ay_id, '4-KELAS-4',   'Kelas 4',           4, 'fase_b', TIME '07:00:00', TIME '13:30:00'),
+        (v_class_5bin_id, v_ay_id, '5-KELAS-5',   'Kelas 5',           5, 'fase_c', TIME '07:00:00', TIME '14:00:00'),
+        (v_class_6_id,    v_ay_id, '6-KELAS-6',   'Kelas 6',           6, 'fase_c', TIME '07:00:00', TIME '14:00:00')
     ON CONFLICT (id) DO NOTHING;
 
     -- Penugasan Wali Kelas 5 Binangkit (hanya mengampu Kelas 5 Binangkit)

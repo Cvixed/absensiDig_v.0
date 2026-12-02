@@ -5,7 +5,6 @@ import {
   Clock,
   CheckCircle2,
   Bell,
-  QrCode,
   HeartPulse,
   Loader2
 } from 'lucide-react';
@@ -161,12 +160,9 @@ export default function ParentPortalModule() {
           </div>
 
           <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-3 text-xs space-y-1 shrink-0">
-            <p className="font-bold text-slate-500 inline-flex items-center gap-1.5">
-              <QrCode className="w-3.5 h-3.5 text-[#0099A8]" aria-hidden="true" />
-              <span>Kode QR Kartu Siswa</span>
-            </p>
+            <p className="font-bold text-slate-500">Nomor Induk Siswa</p>
             <p className="font-mono font-extrabold text-sm text-[#006F7A] tabular-nums">
-              {activeChild.qr_token}
+              {activeChild.nis}
             </p>
           </div>
         </section>

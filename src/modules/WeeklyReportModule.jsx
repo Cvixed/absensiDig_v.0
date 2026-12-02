@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  FileSpreadsheet,
+  GraduationCap,
   Eye,
   Copy,
   Check,
@@ -16,6 +16,7 @@ import {
   Bell
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
+import { formatPhaseLabel } from '../constants/schoolConfig';
 import { copyTextSafe, getInitials, getWeekStartIso, formatShortDateIndo, formatDateTimeWIB } from '../utils/formatters';
 import { fetchWeeklyReport } from '../services/reportService';
 import { fetchParentNotifications } from '../services/notificationService';
@@ -28,13 +29,13 @@ import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
  */
 export default function WeeklyReportModule() {
   const {
+    classes,
     students,
     selectedDate,
     currentRole,
     dataVersion,
     handleSendParentNotification,
-    addToast,
-    setActiveModule
+    addToast
   } = useSchool();
 
   const [selectedClass, setSelectedClass] = useState('semua');
@@ -110,6 +111,7 @@ export default function WeeklyReportModule() {
 
         return {
           ...row,
+          gender: row.gender || st?.gender || null,
           parentName,
           parentPhone,
           parentId,
@@ -190,54 +192,92 @@ export default function WeeklyReportModule() {
     setSendingKey(null);
   };
 
+  const scopedStudentsCount = useMemo(() => {
+    if (selectedClass === 'semua') return students.length;
+    return students.filter((s) => s.class_id === selectedClass).length;
+  }, [students, selectedClass]);
+
+  const activeClassObj = classes.find((c) => c.id === selectedClass);
+  const activeClassTitle = activeClassObj
+    ? activeClassObj.name
+    : `Semua Kelas (${classes.length} Kelas)`;
+  const activeClassPhaseLabel = activeClassObj
+    ? formatPhaseLabel(activeClassObj.phase)
+    : 'Seluruh Fase Sekolah';
+
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/35">
-            <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Komunikasi Orang Tua</span>
-          </span>
-          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B] mt-2">
-            Laporan Kehadiran Mingguan &amp; Notifikasi WhatsApp
-          </h1>
-          <p className="text-xs sm:text-sm text-[#334155] mt-1">
-            Ringkasan kehadiran mingguan siswa untuk pemantauan wali kelas dan pengiriman langsung ke orang tua.
-          </p>
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/35">
+              <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Komunikasi Orang Tua</span>
+            </span>
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B] mt-2">
+              Laporan Kehadiran Mingguan &amp; Notifikasi WhatsApp
+            </h1>
+            <p className="text-xs sm:text-sm text-[#334155] mt-1">
+              Ringkasan kehadiran mingguan siswa untuk pemantauan wali kelas dan pengiriman langsung ke orang tua.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setWeekStart('')}
+              className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                weekStart === ''
+                  ? 'bg-[#006F7A] text-white border-[#006F7A]'
+                  : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Semua Pekan
+            </button>
+            <button
+              type="button"
+              onClick={() => setWeekStart(getWeekStartIso(selectedDate))}
+              className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                weekStart === getWeekStartIso(selectedDate)
+                  ? 'bg-[#006F7A] text-white border-[#006F7A]'
+                  : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Pekan Tanggal Terpilih
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setWeekStart('')}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-              weekStart === ''
-                ? 'bg-[#0099A8] text-white border-[#0099A8]'
-                : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Semua Pekan
-          </button>
-          <button
-            type="button"
-            onClick={() => setWeekStart(getWeekStartIso(selectedDate))}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-              weekStart === getWeekStartIso(selectedDate)
-                ? 'bg-[#0099A8] text-white border-[#0099A8]'
-                : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Pekan Tanggal Terpilih
-          </button>
+        {/* Banner Indikator Kelas Aktif */}
+        <div
+          role="region"
+          aria-label="Kelas aktif saat ini"
+          className="rounded-2xl bg-gradient-to-r from-[#006F7A] to-[#008C9A] text-white p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#005B64]"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-6 h-6 text-white" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                Sedang Melihat Laporan Kelas
+              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <span className="font-display text-lg sm:text-xl font-extrabold text-white truncate">
+                  {activeClassTitle}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/20 text-white border border-white/25">
+                  {activeClassPhaseLabel}
+                </span>
+              </div>
+            </div>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveModule('export_csv')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#0099A8]/35 bg-[#0099A8]/10 hover:bg-[#0099A8]/16 text-[#006F7A] font-bold text-xs transition cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-            <span>Export CSV</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0 tabular-nums">
+            <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white text-[#006F7A] text-xs font-extrabold">
+              {scopedStudentsCount} Siswa
+            </span>
+          </div>
         </div>
       </div>
 
@@ -302,6 +342,17 @@ export default function WeeklyReportModule() {
                         <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/30">
                           {row.class_name}
                         </span>
+                        {row.gender && (
+                          <span
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                              row.gender === 'P'
+                                ? 'bg-rose-50 text-[#9F1239] border-rose-200'
+                                : 'bg-slate-100 text-[#1E293B] border-slate-200'
+                            }`}
+                          >
+                            {row.gender === 'P' ? 'Perempuan' : 'Laki-laki'}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-[#334155] mt-0.5 truncate">
                         Wali: <strong className="text-[#1E293B]">{row.parentName}</strong>{' '}

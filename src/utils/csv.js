@@ -1,5 +1,7 @@
+import * as XLSX from 'xlsx';
+
 /**
- * Utilitas ekspor dan impor CSV yang kompatibel dengan Microsoft Excel & Google Sheets.
+ * Utilitas ekspor dan impor CSV & Excel (.xlsx/.xls) yang kompatibel dengan Microsoft Excel & Google Sheets.
  */
 
 /**
@@ -173,5 +175,102 @@ export const parseCsvText = (rawText) => {
   if (row.some((c) => c !== '')) matrix.push(row);
   if (matrix.length === 0) return { headers: [], rows: [] };
 
+  return { headers: matrix[0], rows: matrix.slice(1) };
+};
+
+/**
+ * Mengonversi nilai sel Excel (termasuk objek Date dari cellDates: true) menjadi string tertrim.
+ * Sel khusus jam (tahun <= 1900) diformat sebagai HH:mm; sel tanggal diformat sebagai YYYY-MM-DD.
+ *
+ * @param {unknown} val
+ * @returns {string}
+ */
+const formatExcelCellValue = (val) => {
+  if (val === null || val === undefined) return '';
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return '';
+    const year = val.getFullYear();
+    if (year <= 1900) {
+      const hh = String(val.getHours()).padStart(2, '0');
+      const mm = String(val.getMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+    const mm = String(val.getMonth() + 1).padStart(2, '0');
+    const dd = String(val.getDate()).padStart(2, '0');
+    return `${year}-${mm}-${dd}`;
+  }
+  return String(val).trim();
+};
+
+/**
+ * Mengunduh data tabular sebagai file Excel (.xlsx) dengan lebar kolom otomatis.
+ *
+ * @param {string} filename
+ * @param {string[]} headers
+ * @param {Array<Array<unknown>>} rows
+ * @param {string} [sheetName='Data']
+ */
+export const downloadExcelFile = (filename, headers, rows, sheetName = 'Data') => {
+  const safeFilename = String(filename || 'Data.xlsx').toLowerCase().endsWith('.xlsx')
+    ? String(filename)
+    : `${String(filename || 'Data').replace(/\.csv$/i, '')}.xlsx`;
+
+  const safeSheetName =
+    String(sheetName || 'Data')
+      .replace(/[\\/?*[\]:]/g, ' ')
+      .trim()
+      .slice(0, 31) || 'Data';
+
+  const normalizedRows = rows.map((row) =>
+    headers.map((_, colIdx) => {
+      const val = row?.[colIdx];
+      return val === null || val === undefined ? '' : val;
+    })
+  );
+
+  const worksheet = XLSX.utils.aoa_to_sheet([headers, ...normalizedRows]);
+
+  worksheet['!cols'] = headers.map((header, colIdx) => {
+    let maxLen = String(header ?? '').length;
+    for (let r = 0; r < normalizedRows.length; r++) {
+      const cellStr = String(normalizedRows[r][colIdx] ?? '');
+      const longestLine = cellStr
+        .split(/\r?\n/)
+        .reduce((acc, line) => Math.max(acc, line.length), 0);
+      if (longestLine > maxLen) maxLen = longestLine;
+    }
+    return { wch: Math.min(45, Math.max(10, maxLen + 3)) };
+  });
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, safeSheetName);
+  XLSX.writeFile(workbook, safeFilename);
+};
+
+/**
+ * Parser file Excel (.xlsx / .xls) dari ArrayBuffer menjadi { headers, rows } yang seragam dengan parseCsvText.
+ *
+ * @param {ArrayBuffer} arrayBuffer
+ * @returns {{ headers: string[], rows: string[][] }}
+ */
+export const parseExcelArrayBuffer = (arrayBuffer) => {
+  if (!arrayBuffer) return { headers: [], rows: [] };
+
+  const workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: true });
+  const firstSheetName = workbook.SheetNames?.[0];
+  if (!firstSheetName) return { headers: [], rows: [] };
+
+  const sheet = workbook.Sheets[firstSheetName];
+  const rawMatrix = XLSX.utils.sheet_to_json(sheet, {
+    header: 1,
+    defval: '',
+    raw: true
+  });
+
+  const matrix = rawMatrix
+    .map((row) => (Array.isArray(row) ? row.map(formatExcelCellValue) : []))
+    .filter((row) => row.some((cell) => cell !== ''));
+
+  if (matrix.length === 0) return { headers: [], rows: [] };
   return { headers: matrix[0], rows: matrix.slice(1) };
 };

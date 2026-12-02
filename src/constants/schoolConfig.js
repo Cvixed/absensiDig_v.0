@@ -16,7 +16,8 @@ export const ROLES = [
     canCorrectAttendance: true,
     canImportCsv: true,
     canImportStudents: true,
-    canScanQr: true,
+    canAddStudent: true,
+    canManageSchedule: true,
     canAccessMonthly: true,
     canAccessWeekly: true,
     canAccessRaport: true,
@@ -43,7 +44,8 @@ export const ROLES = [
     canCorrectAttendance: true,
     canImportCsv: true,
     canImportStudents: true,
-    canScanQr: true,
+    canAddStudent: true,
+    canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
     canAccessRaport: true,
@@ -70,7 +72,8 @@ export const ROLES = [
     canCorrectAttendance: true,
     canImportCsv: false,
     canImportStudents: false,
-    canScanQr: false,
+    canAddStudent: false,
+    canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
     canAccessRaport: true,
@@ -97,7 +100,8 @@ export const ROLES = [
     canCorrectAttendance: true,
     canImportCsv: false,
     canImportStudents: false,
-    canScanQr: true,
+    canAddStudent: true,
+    canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
     canAccessRaport: true,
@@ -110,7 +114,7 @@ export const ROLES = [
     isParentPortal: false,
     defaultModule: 'absensi_harian',
     description:
-      'Mencatat & mengoreksi absensi (manual/QR), memantau rekap bulanan, dan mengirim laporan mingguan khusus untuk kelas yang diampu.'
+      'Mencatat & mengoreksi absensi manual, memantau rekap bulanan, dan mengirim laporan mingguan khusus untuk kelas yang diampu.'
   },
   {
     id: 'keuangan',
@@ -124,7 +128,8 @@ export const ROLES = [
     canCorrectAttendance: true,
     canImportCsv: false,
     canImportStudents: false,
-    canScanQr: false,
+    canAddStudent: false,
+    canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
     canAccessRaport: true,
@@ -151,7 +156,8 @@ export const ROLES = [
     canCorrectAttendance: false,
     canImportCsv: false,
     canImportStudents: false,
-    canScanQr: false,
+    canAddStudent: false,
+    canManageSchedule: false,
     canAccessMonthly: false,
     canAccessWeekly: false,
     canAccessRaport: true,
@@ -178,7 +184,8 @@ export const ROLES = [
     canCorrectAttendance: false,
     canImportCsv: false,
     canImportStudents: false,
-    canScanQr: false,
+    canAddStudent: false,
+    canManageSchedule: false,
     canAccessMonthly: false,
     canAccessWeekly: false,
     canAccessRaport: false,
@@ -206,7 +213,7 @@ export function getRoleConfig(roleId) {
  * untuk membantu pengisian cepat saat pengujian lokal/staging.
  */
 export const PILOT_ACCOUNTS = [
-  { roleId: 'tim_kelas', email: 'wali.5binangkit@binekas.sch.id', name: 'Ibu Wahyu Lestari, S.Pd', note: 'Wali Kelas 5 Binangkit' },
+  { roleId: 'tim_kelas', email: 'wali.5binangkit@binekas.sch.id', name: 'Ibu Wahyu Lestari, S.Pd', note: 'Wali Kelas 5' },
   { roleId: 'admin_tu', email: 'admin.tu@binekas.sch.id', name: 'Bapak Restu Pratama', note: 'Operator TU' },
   { roleId: 'manajemen', email: 'manajemen@binekas.sch.id', name: 'Drs. Hendra Wijaya', note: 'Manajemen Sekolah' },
   { roleId: 'uks', email: 'uks@binekas.sch.id', name: 'Ns. Rina Kartika, S.Kep', note: 'Petugas UKS' },
@@ -220,11 +227,9 @@ export const PILOT_ACCOUNTS = [
  * Pemetaan ENUM public.academic_phase
  */
 export const PHASE_OPTIONS = [
-  { id: 'paud', label: 'PAUD / TK', shortLabel: 'PAUD', color: 'lime' },
   { id: 'fase_a', label: 'Fase A (Kelas 1–2)', shortLabel: 'Fase A', color: 'lime' },
   { id: 'fase_b', label: 'Fase B (Kelas 3–4)', shortLabel: 'Fase B', color: 'teal' },
-  { id: 'fase_c', label: 'Fase C (Kelas 5–6)', shortLabel: 'Fase C', color: 'sky' },
-  { id: 'fase_d', label: 'Fase D (Kelas 7–9)', shortLabel: 'Fase D', color: 'teal' }
+  { id: 'fase_c', label: 'Fase C (Kelas 5–6)', shortLabel: 'Fase C', color: 'sky' }
 ];
 
 export const PHASE_LABELS = Object.fromEntries(PHASE_OPTIONS.map((p) => [p.id, p.label]));
@@ -374,7 +379,7 @@ export function getUksStatusMeta(status) {
 
 export const INPUT_METHOD_LABELS = {
   manual: 'Input Manual',
-  qr_code: 'Scan QR Code'
+  qr_code: 'Input Manual'
 };
 
 export function getRecentMonthOptions(count = 6) {

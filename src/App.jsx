@@ -12,6 +12,7 @@ import WeeklyReportModule from './modules/WeeklyReportModule';
 import RaportModule from './modules/RaportModule';
 import AuditLogModule from './modules/AuditLogModule';
 import TeacherManagementModule from './modules/TeacherManagementModule';
+import ScheduleSettingsModule from './modules/ScheduleSettingsModule';
 import ParentPortalModule from './modules/ParentPortalModule';
 
 function AuthenticatedApp() {
@@ -49,17 +50,24 @@ function AuthenticatedApp() {
       case 'absensi_harian':
         return <AttendanceInputModule />;
       case 'export_csv':
-        return <CsvExportModule />;
+      case 'export_csv_harian':
+        return <CsvExportModule key="harian" scope="harian" />;
       case 'rekap_bulanan':
         return <MonthlyRecapModule />;
+      case 'export_csv_bulanan':
+        return <CsvExportModule key="bulanan" scope="bulanan" />;
       case 'weekly_report':
         return <WeeklyReportModule />;
+      case 'export_csv_mingguan':
+        return <CsvExportModule key="mingguan" scope="mingguan" />;
       case 'rapor_report':
         return <RaportModule />;
       case 'audit_log':
         return <AuditLogModule />;
       case 'teachers':
         return <TeacherManagementModule />;
+      case 'schedule_settings':
+        return <ScheduleSettingsModule />;
       case 'parent_portal':
         return <ParentPortalModule />;
       default:

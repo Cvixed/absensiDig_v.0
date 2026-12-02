@@ -283,14 +283,16 @@ export default function TeacherManagementModule() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] text-white font-bold text-xs sm:text-sm shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>Tambah Akun Baru</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#006F7A] hover:bg-[#005B64] text-white font-bold text-xs sm:text-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Tambah Akun Baru</span>
+          </button>
+        </div>
       </section>
 
       {/* 4 Kartu KPI */}
@@ -631,7 +633,7 @@ export default function TeacherManagementModule() {
                     type="text"
                     value={formData.unit}
                     onChange={(e) => setFormData((p) => ({ ...p, unit: e.target.value }))}
-                    placeholder="Misal: Wali Kelas 5 Binangkit"
+                    placeholder="Misal: Wali Kelas 5"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm"
                   />
                 </div>

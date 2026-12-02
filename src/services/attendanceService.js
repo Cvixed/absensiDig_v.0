@@ -21,7 +21,7 @@ export async function fetchDailyAttendance({
       status, check_in_time, check_out_time, late_minutes, input_method,
       notes, health_notes, uks_followup_status, uks_followup_notes,
       recorded_by, updated_by, correction_reason, created_at, updated_at,
-      students:student_id (id, nis, nisn, full_name, qr_token, class_id),
+      students:student_id (id, nis, nisn, full_name, gender, qr_token, class_id),
       classes:class_id (id, code, name, phase)
     `
     )
@@ -175,18 +175,48 @@ export async function bulkUpsertAttendance(records) {
 }
 
 /**
- * Memanggil RPC server-side `scan_qr_attendance` untuk mencatat jam masuk / pulang siswa via QR.
+ * Menyelaraskan check_in_time dan check_out_time pada catatan absensi berstatus 'hadir'
+ * (serta check_out_time pada 'terlambat') di tanggal tertentu agar sesuai jam sekolah yang diatur Admin IT.
  */
-export async function scanQrAttendance(qrToken, mode = 'auto') {
+export async function syncClassTimesToDailyAttendance({
+  attendanceDate,
+  classId,
+  checkInTime,
+  checkOutTime
+}) {
   const supabase = requireSupabase();
-  const { data, error } = await supabase.rpc('scan_qr_attendance', {
-    p_qr_token: String(qrToken || '').trim(),
-    p_mode: mode
-  });
+  if (!attendanceDate || !classId) return [];
 
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'Gagal memproses scan QR absensi siswa.'));
+  const { data: hadirUpdated, error: hadirErr } = await supabase
+    .from('attendances')
+    .update({
+      check_in_time: checkInTime,
+      check_out_time: checkOutTime,
+      correction_reason: 'Sinkronisasi jam masuk & pulang kelas oleh Admin IT'
+    })
+    .eq('attendance_date', attendanceDate)
+    .eq('class_id', classId)
+    .eq('status', 'hadir')
+    .select('id');
+
+  if (hadirErr) {
+    throw new Error(translateSupabaseError(hadirErr, 'Gagal menyinkronkan jam hadir ke absensi harian.'));
   }
 
-  return data;
+  const { data: lateUpdated, error: lateErr } = await supabase
+    .from('attendances')
+    .update({
+      check_out_time: checkOutTime,
+      correction_reason: 'Sinkronisasi jam pulang kelas oleh Admin IT'
+    })
+    .eq('attendance_date', attendanceDate)
+    .eq('class_id', classId)
+    .eq('status', 'terlambat')
+    .select('id');
+
+  if (lateErr) {
+    throw new Error(translateSupabaseError(lateErr, 'Gagal menyinkronkan jam pulang siswa terlambat.'));
+  }
+
+  return [...(hadirUpdated || []), ...(lateUpdated || [])];
 }

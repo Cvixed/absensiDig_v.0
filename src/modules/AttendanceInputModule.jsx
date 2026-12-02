@@ -2,23 +2,22 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   ClipboardList,
   CheckCheck,
-  Download,
   Timer,
   Stethoscope,
   Info,
   CalendarDays,
-  QrCode,
   Clock,
   FileText,
   AlertTriangle,
   Send,
-  X,
-  CheckCircle2,
   Loader2,
-  Save
+  Save,
+  UserPlus,
+  GraduationCap
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
+import AddStudentModal from '../components/AddStudentModal';
 import {
   STATUS_OPTIONS,
   STATUS_STYLE,
@@ -35,11 +34,27 @@ import {
 } from '../utils/formatters';
 
 /**
- * Halaman Input Kehadiran Harian SD Binekas terhubung ke Supabase `public.attendances`.
+ * Halaman Input Kehadiran Harian Manual SD Binekas terhubung ke Supabase `public.attendances`.
  * Mendukung pencatatan 6 status (hadir, terlambat, sakit, izin, alpa, pulang_awal),
- * proteksi hari libur kalender akademik, input jam masuk/pulang, alasan koreksi audit log,
- * scan QR Code via RPC `scan_qr_attendance`, dan notifikasi ketidakhadiran orang tua.
+ * proteksi hari libur kalender akademik, pencatatan otomatis jam masuk/pulang sesuai pengaturan kelas,
+ * alasan koreksi audit log, dan notifikasi ketidakhadiran orang tua.
  */
+function hhmmToMinutes(hhmm) {
+  const [h = 0, m = 0] = String(hhmm || '00:00').split(':').map(Number);
+  return h * 60 + m;
+}
+
+function calcLateMinutes(startHHmm, checkInHHmm) {
+  if (!startHHmm || !checkInHHmm) return 0;
+  return Math.max(0, hhmmToMinutes(checkInHHmm) - hhmmToMinutes(startHHmm));
+}
+
+function addMinutesToHHmm(hhmm, minutesToAdd) {
+  const [h = 7, m = 0] = String(hhmm || '07:00').split(':').map(Number);
+  const total = Math.min(23 * 60 + 59, Math.max(0, h * 60 + m + (parseInt(minutesToAdd, 10) || 0)));
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
 export default function AttendanceInputModule() {
   const {
     currentRole,
@@ -53,9 +68,7 @@ export default function AttendanceInputModule() {
     masterLoading,
     handleSaveAttendance,
     handleMarkClassPresent,
-    handleScanQr,
-    handleSendParentNotification,
-    setActiveModule
+    handleSendParentNotification
   } = useSchool();
 
   const [selectedPhase, setSelectedPhase] = useState('semua');
@@ -66,14 +79,8 @@ export default function AttendanceInputModule() {
   // Draft editor lokal per siswa agar catatan/jam/alasan koreksi bisa diedit nyaman sebelum disimpan
   const [drafts, setDrafts] = useState({});
 
-  // Modal Scan QR Code
-  const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [qrTokenInput, setQrTokenInput] = useState('');
-  const [qrMode, setQrMode] = useState('auto');
-  const [qrLoading, setQrLoading] = useState(false);
-  const [qrResult, setQrResult] = useState(null);
-
   const [sendingNotifId, setSendingNotifId] = useState(null);
+  const [addStudentOpen, setAddStudentOpen] = useState(false);
 
   // Otomatis pilih kelas pertama jika user hanya mengampu 1 kelas
   useEffect(() => {
@@ -102,26 +109,32 @@ export default function AttendanceInputModule() {
     }
   };
 
+  const scopedStudents = useMemo(() => {
+    return students.filter((s) => {
+      const clsPhase = s.classes?.phase || '';
+      const matchPhase = selectedPhase === 'semua' || clsPhase === selectedPhase;
+      const matchClass = selectedClass === 'semua' || s.class_id === selectedClass;
+      return matchPhase && matchClass;
+    });
+  }, [students, selectedPhase, selectedClass]);
+
   const filteredStudents = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return students
+    return scopedStudents
       .filter((s) => {
-        const clsPhase = s.classes?.phase || '';
-        const matchPhase = selectedPhase === 'semua' || clsPhase === selectedPhase;
-        const matchClass = selectedClass === 'semua' || s.class_id === selectedClass;
-        const matchQ =
-          !q ||
+        if (!q) return true;
+        return (
           s.full_name.toLowerCase().includes(q) ||
           (s.nis && s.nis.toLowerCase().includes(q)) ||
           (s.nisn && s.nisn.includes(q)) ||
-          (s.classes?.name && s.classes.name.toLowerCase().includes(q));
-        return matchPhase && matchClass && matchQ;
+          (s.classes?.name && s.classes.name.toLowerCase().includes(q))
+        );
       })
       .map((s) => ({
         ...s,
         record: dailyRecordsByStudentId[s.id] || null
       }));
-  }, [students, selectedPhase, selectedClass, searchQuery, dailyRecordsByStudentId]);
+  }, [scopedStudents, searchQuery, dailyRecordsByStudentId]);
 
   const progress = useMemo(() => {
     const total = filteredStudents.length;
@@ -168,6 +181,14 @@ export default function AttendanceInputModule() {
     return currentRole.canEditAttendance;
   };
 
+  const getClassHours = (student) => {
+    const cls = classes.find((c) => c.id === student.class_id) || student.classes;
+    return {
+      startHHmm: (cls?.school_start_time || '07:00:00').slice(0, 5),
+      endHHmm: (cls?.school_end_time || '14:00:00').slice(0, 5)
+    };
+  };
+
   const handleSelectStatus = async (student, nextStatus) => {
     if (!canModifyStudent(student)) return;
     if (nextStatus === 'alpa' && activeHoliday) return;
@@ -175,15 +196,34 @@ export default function AttendanceInputModule() {
     const currentDraft = getStudentDraft(student);
     const existing = student.record;
     const nowHHmm = extractWibTimeInput(new Date().toISOString());
+    const { startHHmm, endHHmm } = getClassHours(student);
 
-    const nextCheckInHHmm =
-      nextStatus === 'hadir' || nextStatus === 'terlambat' || nextStatus === 'pulang_awal'
-        ? currentDraft.checkInHHmm || nowHHmm
-        : '';
-    const nextCheckOutHHmm =
-      nextStatus === 'pulang_awal' ? currentDraft.checkOutHHmm || nowHHmm : currentDraft.checkOutHHmm;
-    const nextLate =
-      nextStatus === 'terlambat' ? Math.max(5, parseInt(currentDraft.lateMinutes, 10) || 10) : 0;
+    let nextLate = 0;
+    let nextCheckInHHmm = '';
+    let nextCheckOutHHmm = '';
+
+    if (nextStatus === 'hadir') {
+      nextCheckInHHmm = currentDraft.checkInHHmm || startHHmm;
+      nextCheckOutHHmm = currentDraft.checkOutHHmm || endHHmm;
+    } else if (nextStatus === 'terlambat') {
+      if (
+        existing?.status !== 'terlambat' &&
+        (!currentDraft.checkInHHmm ||
+          hhmmToMinutes(currentDraft.checkInHHmm) <= hhmmToMinutes(startHHmm))
+      ) {
+        nextCheckInHHmm =
+          hhmmToMinutes(nowHHmm) > hhmmToMinutes(startHHmm)
+            ? nowHHmm
+            : addMinutesToHHmm(startHHmm, 5);
+      } else {
+        nextCheckInHHmm = currentDraft.checkInHHmm;
+      }
+      nextLate = calcLateMinutes(startHHmm, nextCheckInHHmm);
+      nextCheckOutHHmm = currentDraft.checkOutHHmm || endHHmm;
+    } else if (nextStatus === 'pulang_awal') {
+      nextCheckInHHmm = currentDraft.checkInHHmm || startHHmm;
+      nextCheckOutHHmm = currentDraft.checkOutHHmm || (nowHHmm > startHHmm ? nowHHmm : endHHmm);
+    }
 
     updateDraft(student, {
       status: nextStatus,
@@ -242,18 +282,6 @@ export default function AttendanceInputModule() {
     }
   };
 
-  const handleSubmitQr = async (e) => {
-    e.preventDefault();
-    if (!qrTokenInput.trim() || qrLoading) return;
-    setQrLoading(true);
-    const res = await handleScanQr(qrTokenInput.trim(), qrMode);
-    setQrLoading(false);
-    if (res.ok) {
-      setQrResult(res.result);
-      setQrTokenInput('');
-    }
-  };
-
   const handleTriggerAbsenceWa = async (student) => {
     const rec = student.record;
     if (!rec?.id) return;
@@ -271,11 +299,16 @@ export default function AttendanceInputModule() {
   };
 
   const activeClassObj = classes.find((c) => c.id === selectedClass);
-  const activeClassInfo = activeClassObj
-    ? `${activeClassObj.name} (${formatPhaseLabel(activeClassObj.phase)})`
+  const activeClassTitle = activeClassObj
+    ? activeClassObj.name
     : selectedPhase !== 'semua'
     ? formatPhaseLabel(selectedPhase)
-    : `Seluruh Kelas Terjangkau (${classes.length} kelas)`;
+    : `Semua Kelas (${classes.length} Kelas)`;
+  const activeClassPhaseLabel = activeClassObj
+    ? formatPhaseLabel(activeClassObj.phase)
+    : selectedPhase !== 'semua'
+    ? 'Filter Fase Aktif'
+    : 'Seluruh Fase Sekolah';
 
   return (
     <div className="space-y-5">
@@ -283,38 +316,27 @@ export default function AttendanceInputModule() {
       <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[#0099A8]/12 text-[#007E8B] border border-[#0099A8]/25">
-                <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Presensi Harian</span>
-              </span>
-              <span className="text-xs sm:text-sm font-medium text-slate-600">{activeClassInfo}</span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[#0099A8]/12 text-[#006F7A] border border-[#0099A8]/25">
+              <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Presensi Harian</span>
+            </span>
             <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B]">
               Input Kehadiran Harian Siswa
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs sm:text-sm text-slate-600 font-medium">
               {formatDateIndo(selectedDate)}
-              {activeClassObj && (
-                <span className="ml-2 text-[#006F7A] font-semibold tabular-nums">
-                  • Jam Masuk: {activeClassObj.school_start_time?.slice(0, 5)} WIB
-                </span>
-              )}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {currentRole.canScanQr && (
+            {currentRole.canAddStudent && (
               <button
                 type="button"
-                onClick={() => {
-                  setQrResult(null);
-                  setQrModalOpen(true);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] text-white font-bold text-xs sm:text-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                onClick={() => setAddStudentOpen(true)}
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#006F7A] hover:bg-[#005B64] text-white font-bold text-xs sm:text-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
               >
-                <QrCode className="w-4 h-4" aria-hidden="true" />
-                <span>Scan QR Siswa</span>
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
+                <span>Tambah Siswa</span>
               </button>
             )}
 
@@ -323,21 +345,53 @@ export default function AttendanceInputModule() {
                 type="button"
                 disabled={filteredStudents.length === 0 || Boolean(activeHoliday)}
                 onClick={() => handleMarkClassPresent(filteredStudents)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#76BC21] hover:bg-[#65A31B] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#76BC21] hover:bg-[#65A31B] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
               >
                 <CheckCheck className="w-4 h-4" aria-hidden="true" />
                 <span>Tandai Semua Hadir</span>
               </button>
             )}
+          </div>
+        </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveModule('export_csv')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm border border-slate-200 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-            >
-              <Download className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-              <span>Export CSV</span>
-            </button>
+        {/* Banner Indikator Kelas Aktif */}
+        <div
+          role="region"
+          aria-label="Kelas aktif saat ini"
+          className="rounded-2xl bg-gradient-to-r from-[#006F7A] to-[#008C9A] text-white p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#005B64]"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-6 h-6 text-white" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                Sedang Melihat Kelas
+              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <span className="font-display text-lg sm:text-xl font-extrabold text-white truncate">
+                  {activeClassTitle}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/20 text-white border border-white/25">
+                  {activeClassPhaseLabel}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0 tabular-nums">
+            {activeClassObj && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 border border-white/25 text-xs font-bold text-white">
+                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  Masuk {activeClassObj.school_start_time?.slice(0, 5)} WIB • Pulang{' '}
+                  {activeClassObj.school_end_time?.slice(0, 5)} WIB
+                </span>
+              </span>
+            )}
+            <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white text-[#006F7A] text-xs font-extrabold">
+              {scopedStudents.length} Siswa
+            </span>
           </div>
         </div>
 
@@ -427,7 +481,7 @@ export default function AttendanceInputModule() {
         onClassChange={handleClassChange}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        totalCount={students.length}
+        totalCount={scopedStudents.length}
         filteredCount={filteredStudents.length}
         extraControls={
           <div className="w-full sm:w-auto">
@@ -456,23 +510,39 @@ export default function AttendanceInputModule() {
             <p className="text-sm font-semibold">Memuat data siswa dan presensi dari Supabase...</p>
           </div>
         ) : filteredStudents.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
             <p className="text-sm font-bold text-[#1E293B]">
-              Tidak ada siswa yang sesuai dengan filter saat ini.
+              {activeClassObj && !searchQuery
+                ? `Belum ada data siswa di ${activeClassObj.name}.`
+                : 'Tidak ada siswa yang sesuai dengan filter saat ini.'}
             </p>
             <p className="text-xs text-slate-500">
-              Coba pilih &ldquo;Semua Kelas&rdquo; atau bersihkan kata kunci pencarian nama/NIS.
+              {activeClassObj && !searchQuery
+                ? 'Silakan tambahkan siswa secara satuan atau impor daftar siswa kelas ini melalui CSV Master Siswa.'
+                : 'Coba pilih "Semua Kelas" atau bersihkan kata kunci pencarian nama/NIS.'}
             </p>
+            {activeClassObj && !searchQuery && currentRole.canAddStudent && (
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAddStudentOpen(true)}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#006F7A] hover:bg-[#005B64] text-white text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                >
+                  <UserPlus className="w-4 h-4" aria-hidden="true" />
+                  <span>Tambah Siswa ke {activeClassObj.name}</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           filteredStudents.map((student, idx) => {
             const rec = student.record;
             const draft = getStudentDraft(student);
             const activeStatus = draft.status || 'belum_diabsen';
-            const stStyle = getStatusMeta(activeStatus);
             const editable = canModifyStudent(student);
             const isSaving = savingStudentId === student.id;
             const hasPendingChanges = Boolean(drafts[student.id]);
+            const { startHHmm } = getClassHours(student);
 
             return (
               <article
@@ -492,12 +562,20 @@ export default function AttendanceInputModule() {
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#29ABE2]/15 text-[#0369A1] border border-[#29ABE2]/30">
                           {student.classes?.name || '-'}
                         </span>
+                        {student.gender && (
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                              student.gender === 'P'
+                                ? 'bg-rose-50 text-[#9F1239] border-rose-200'
+                                : 'bg-slate-100 text-[#1E293B] border-slate-200'
+                            }`}
+                          >
+                            {student.gender === 'P' ? 'Perempuan' : 'Laki-laki'}
+                          </span>
+                        )}
                         {rec?.input_method && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                            {rec.input_method === 'qr_code' && (
-                              <QrCode className="w-3 h-3 text-[#0099A8]" aria-hidden="true" />
-                            )}
-                            {INPUT_METHOD_LABELS[rec.input_method] || rec.input_method}
+                            {INPUT_METHOD_LABELS[rec.input_method] || 'Input Manual'}
                           </span>
                         )}
                         {!rec?.status && (
@@ -508,11 +586,6 @@ export default function AttendanceInputModule() {
                       </div>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 tabular-nums">
                         <span className="font-mono">NIS: {student.nis}</span>
-                        {student.qr_token && (
-                          <span className="font-mono text-[11px] text-slate-400">
-                            QR: {student.qr_token}
-                          </span>
-                        )}
                         {rec?.check_in_time && (
                           <span className="inline-flex items-center gap-1 text-[#3F6B0B] font-semibold">
                             <Clock className="w-3 h-3" aria-hidden="true" />
@@ -587,12 +660,12 @@ export default function AttendanceInputModule() {
 
                 {/* Detail Kontekstual saat status terpilih */}
                 {activeStatus !== 'belum_diabsen' && (
-                  <div className="pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div className="pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
                     {/* Jam Masuk & Pulang */}
                     <div className="md:col-span-2">
                       <label
                         htmlFor={`checkin-${student.id}`}
-                        className="block text-[11px] font-bold text-slate-500 mb-1"
+                        className="block text-[11px] font-bold text-slate-600 mb-1"
                       >
                         Jam Masuk (WIB)
                       </label>
@@ -601,15 +674,23 @@ export default function AttendanceInputModule() {
                         type="time"
                         disabled={!editable}
                         value={draft.checkInHHmm}
-                        onChange={(e) => updateDraft(student, { checkInHHmm: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                        onChange={(e) => {
+                          const nextCheckIn = e.target.value;
+                          updateDraft(student, {
+                            checkInHHmm: nextCheckIn,
+                            ...(activeStatus === 'terlambat'
+                              ? { lateMinutes: calcLateMinutes(startHHmm, nextCheckIn) }
+                              : {})
+                          });
+                        }}
+                        className="w-full min-h-[42px] px-2.5 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                       />
                     </div>
 
                     <div className="md:col-span-2">
                       <label
                         htmlFor={`checkout-${student.id}`}
-                        className="block text-[11px] font-bold text-slate-500 mb-1"
+                        className="block text-[11px] font-bold text-slate-600 mb-1"
                       >
                         Jam Pulang (WIB)
                       </label>
@@ -619,7 +700,7 @@ export default function AttendanceInputModule() {
                         disabled={!editable}
                         value={draft.checkOutHHmm}
                         onChange={(e) => updateDraft(student, { checkOutHHmm: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                        className="w-full min-h-[42px] px-2.5 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                       />
                     </div>
 
@@ -638,13 +719,18 @@ export default function AttendanceInputModule() {
                           max={240}
                           disabled={!editable}
                           value={draft.lateMinutes}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextLate = Math.max(0, parseInt(e.target.value, 10) || 0);
                             updateDraft(student, {
-                              lateMinutes: Math.max(0, parseInt(e.target.value, 10) || 0)
-                            })
-                          }
-                          className="w-full px-2.5 py-2 rounded-xl border border-[#F37021]/35 bg-[#F37021]/5 text-xs font-bold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                              lateMinutes: nextLate,
+                              checkInHHmm: addMinutesToHHmm(startHHmm, nextLate)
+                            });
+                          }}
+                          className="w-full min-h-[42px] px-2.5 py-2 rounded-xl border border-[#F37021]/35 bg-[#F37021]/5 text-xs font-bold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                         />
+                        <p className="text-[10px] font-semibold text-[#B54708] mt-1 tabular-nums">
+                          Selisih otomatis dari {startHHmm} WIB
+                        </p>
                       </div>
                     )}
 
@@ -666,7 +752,7 @@ export default function AttendanceInputModule() {
                           value={draft.healthNotes}
                           onChange={(e) => updateDraft(student, { healthNotes: e.target.value })}
                           placeholder="Keluhan / gejala untuk tim UKS..."
-                          className="w-full px-3 py-2 rounded-xl border border-[#E31E24]/30 bg-[#E31E24]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                          className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#E31E24]/30 bg-[#E31E24]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                         />
                       </div>
                     )}
@@ -682,7 +768,7 @@ export default function AttendanceInputModule() {
                     >
                       <label
                         htmlFor={`notes-${student.id}`}
-                        className="block text-[11px] font-bold text-slate-500 mb-1"
+                        className="block text-[11px] font-bold text-slate-600 mb-1"
                       >
                         <span className="inline-flex items-center gap-1">
                           <FileText className="w-3.5 h-3.5" aria-hidden="true" />
@@ -696,7 +782,7 @@ export default function AttendanceInputModule() {
                         value={draft.notes}
                         onChange={(e) => updateDraft(student, { notes: e.target.value })}
                         placeholder="Catatan izin / keterangan..."
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                       />
                     </div>
 
@@ -707,7 +793,7 @@ export default function AttendanceInputModule() {
                           htmlFor={`reason-${student.id}`}
                           className="block text-[11px] font-bold text-[#006F7A] mb-1"
                         >
-                          Alasan Koreksi (Audit Log)
+                          Alasan Koreksi (Opsional • Audit Log)
                         </label>
                         <input
                           id={`reason-${student.id}`}
@@ -717,21 +803,21 @@ export default function AttendanceInputModule() {
                           onChange={(e) =>
                             updateDraft(student, { correctionReason: e.target.value })
                           }
-                          placeholder="Misal: Surat izin diterima..."
-                          className="w-full px-3 py-2 rounded-xl border border-[#0099A8]/30 bg-[#0099A8]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                          placeholder="Catat alasan jika mengubah status..."
+                          className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#0099A8]/30 bg-[#0099A8]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                         />
                       </div>
                     )}
 
                     {editable && (
-                      <div className="md:col-span-1 flex justify-end">
+                      <div className="md:col-span-1 flex justify-end md:pt-5">
                         <button
                           type="button"
                           disabled={isSaving}
                           onClick={() => handleSaveDetails(student)}
-                          className={`w-full md:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                          className={`w-full md:w-auto min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
                             hasPendingChanges
-                              ? 'bg-[#0099A8] hover:bg-[#007E8B] text-white'
+                              ? 'bg-[#006F7A] hover:bg-[#005B64] text-white'
                               : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                           }`}
                         >
@@ -761,141 +847,11 @@ export default function AttendanceInputModule() {
         )}
       </section>
 
-      {/* Modal Scan QR Code Siswa */}
-      {qrModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setQrModalOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="qr-scan-title"
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden"
-          >
-            <div className="px-5 py-4 bg-[#0099A8] text-white flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <QrCode className="w-5 h-5" aria-hidden="true" />
-                <div>
-                  <h2 id="qr-scan-title" className="font-display font-extrabold text-base sm:text-lg">
-                    Scan QR Code Kehadiran Siswa
-                  </h2>
-                  <p className="text-xs text-white/85">
-                    Otomatis mencatat jam masuk WIB / pulang &amp; menghitung keterlambatan
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Tutup jendela scan QR"
-                onClick={() => setQrModalOpen(false)}
-                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitQr} className="p-5 space-y-4">
-              <div>
-                <label
-                  htmlFor="qr-mode-select"
-                  className="block text-xs font-bold text-slate-700 mb-1.5"
-                >
-                  Mode Pemindaian
-                </label>
-                <select
-                  id="qr-mode-select"
-                  value={qrMode}
-                  onChange={(e) => setQrMode(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs sm:text-sm font-semibold text-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-                >
-                  <option value="auto">Otomatis (Scan Masuk / Scan Pulang)</option>
-                  <option value="check_in">Khusus Scan Masuk (Check-in)</option>
-                  <option value="check_out">Khusus Scan Pulang (Check-out)</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="qr-token-input"
-                  className="block text-xs font-bold text-slate-700 mb-1.5"
-                >
-                  Kode Token QR Kartu Siswa
-                </label>
-                <input
-                  id="qr-token-input"
-                  type="text"
-                  autoFocus
-                  value={qrTokenInput}
-                  onChange={(e) => setQrTokenInput(e.target.value)}
-                  placeholder="Arahkan scanner atau ketik misal BNK-QR-5BIN-005"
-                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm font-mono font-bold text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-                />
-              </div>
-
-              {/* Chip QR Siswa Aktif untuk Uji Cepat */}
-              {students.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-bold text-slate-500">
-                    Token QR Siswa di Kelas Anda (klik untuk uji cepat):
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                    {students.slice(0, 8).map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setQrTokenInput(st.qr_token)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:border-[#0099A8] text-[11px] font-mono font-semibold text-slate-700 cursor-pointer"
-                      >
-                        {st.qr_token} ({st.full_name.split(' ')[0]})
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {qrResult && (
-                <div className="rounded-xl border border-[#76BC21]/35 bg-[#76BC21]/10 p-3.5 flex items-start gap-2.5 text-xs text-[#3F6B0B]">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="space-y-1">
-                    <p className="font-bold">{qrResult.message}</p>
-                    {qrResult.student && (
-                      <p className="text-[#1E293B]">
-                        {qrResult.student.full_name} • {qrResult.student.class_name} • Status:{' '}
-                        <strong>{getStatusMeta(qrResult.attendance?.status).label}</strong>
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setQrModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Tutup
-                </button>
-                <button
-                  type="submit"
-                  disabled={!qrTokenInput.trim() || qrLoading}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] disabled:bg-slate-300 text-white text-xs font-bold transition cursor-pointer"
-                >
-                  {qrLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <QrCode className="w-4 h-4" aria-hidden="true" />
-                  )}
-                  <span>Proses Scan QR</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <AddStudentModal
+        isOpen={addStudentOpen}
+        onClose={() => setAddStudentOpen(false)}
+        defaultClassId={selectedClass}
+      />
     </div>
   );
 }

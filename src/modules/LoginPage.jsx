@@ -256,7 +256,7 @@ export default function LoginPage({ onNotify }) {
               >
                 <span className="inline-flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                  <span>Daftar Akun Uji Pilot Kelas 5 Binangkit (7 Peran)</span>
+                  <span>Daftar Akun Uji Pilot (7 Peran)</span>
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-slate-400 transition-transform ${
