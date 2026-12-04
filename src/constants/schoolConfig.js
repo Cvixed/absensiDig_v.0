@@ -6,8 +6,8 @@
 export const ROLES = [
   {
     id: 'admin_it',
-    label: 'Tim IT Sekolah',
-    shortLabel: 'Admin IT',
+    label: 'IT / Manajemen',
+    shortLabel: 'IT / Manajemen',
     unit: 'IT & Pengelola Akun Sistem',
     badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
     dotClass: 'bg-[#0099A8]',
@@ -15,6 +15,7 @@ export const ROLES = [
     canEditAttendance: true,
     canCorrectAttendance: true,
     canImportCsv: true,
+    canExportImportCsv: true,
     canImportStudents: true,
     canAddStudent: true,
     canManageSchedule: true,
@@ -48,12 +49,12 @@ export const ROLES = [
     canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
-    canAccessRaport: true,
+    canAccessRaport: false,
     canAccessLateAlerts: true,
     canAccessHealth: true,
     canEditUksFollowUp: true,
     canSendNotifications: true,
-    canViewAuditLogs: true,
+    canViewAuditLogs: false,
     canManageUsers: false,
     isParentPortal: false,
     defaultModule: 'absensi_harian',
@@ -62,8 +63,8 @@ export const ROLES = [
   },
   {
     id: 'manajemen',
-    label: 'Manajemen Sekolah',
-    shortLabel: 'Manajemen',
+    label: 'Kepala Sekolah',
+    shortLabel: 'Kepala Sekolah',
     unit: 'Kepala Sekolah & Wakasek',
     badgeClass: 'bg-[#0099A8]/12 text-[#006F7A] border-[#0099A8]/35',
     dotClass: 'bg-[#0099A8]',
@@ -76,12 +77,12 @@ export const ROLES = [
     canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
-    canAccessRaport: true,
+    canAccessRaport: false,
     canAccessLateAlerts: true,
     canAccessHealth: true,
     canEditUksFollowUp: true,
     canSendNotifications: true,
-    canViewAuditLogs: true,
+    canViewAuditLogs: false,
     canManageUsers: false,
     isParentPortal: false,
     defaultModule: 'rekap_bulanan',
@@ -90,8 +91,8 @@ export const ROLES = [
   },
   {
     id: 'tim_kelas',
-    label: 'Tim Kelas / Wali Kelas',
-    shortLabel: 'Tim Kelas',
+    label: 'Wali Kelas / Guru',
+    shortLabel: 'Wali Kelas / Guru',
     unit: 'Wali Kelas & Guru Pendamping',
     badgeClass: 'bg-[#29ABE2]/12 text-[#0369A1] border-[#29ABE2]/35',
     dotClass: 'bg-[#29ABE2]',
@@ -100,16 +101,16 @@ export const ROLES = [
     canCorrectAttendance: true,
     canImportCsv: false,
     canImportStudents: false,
-    canAddStudent: true,
+    canAddStudent: false,
     canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
-    canAccessRaport: true,
+    canAccessRaport: false,
     canAccessLateAlerts: true,
     canAccessHealth: true,
     canEditUksFollowUp: true,
     canSendNotifications: true,
-    canViewAuditLogs: true,
+    canViewAuditLogs: false,
     canManageUsers: false,
     isParentPortal: false,
     defaultModule: 'absensi_harian',
@@ -132,12 +133,12 @@ export const ROLES = [
     canManageSchedule: false,
     canAccessMonthly: true,
     canAccessWeekly: true,
-    canAccessRaport: true,
+    canAccessRaport: false,
     canAccessLateAlerts: false,
     canAccessHealth: false,
     canEditUksFollowUp: false,
     canSendNotifications: true,
-    canViewAuditLogs: true,
+    canViewAuditLogs: false,
     canManageUsers: false,
     isParentPortal: false,
     defaultModule: 'weekly_report',
@@ -160,7 +161,7 @@ export const ROLES = [
     canManageSchedule: false,
     canAccessMonthly: false,
     canAccessWeekly: false,
-    canAccessRaport: true,
+    canAccessRaport: false,
     canAccessLateAlerts: false,
     canAccessHealth: true,
     canEditUksFollowUp: true,
@@ -209,19 +210,21 @@ export function getRoleConfig(roleId) {
 }
 
 /**
- * Daftar akun uji pilot Kelas 5 Binangkit dari supabase/seed.sql
- * untuk membantu pengisian cepat saat pengujian lokal/staging.
+ * Daftar 5 peran cepat pada halaman login (tanpa menampilkan nama personal)
+ * untuk mengisi email & kata sandi ke form login sementara.
  */
 export const PILOT_ACCOUNTS = [
-  { roleId: 'tim_kelas', email: 'wali.5binangkit@binekas.sch.id', name: 'Ibu Wahyu Lestari, S.Pd', note: 'Wali Kelas 5' },
-  { roleId: 'admin_tu', email: 'admin.tu@binekas.sch.id', name: 'Bapak Restu Pratama', note: 'Operator TU' },
-  { roleId: 'manajemen', email: 'manajemen@binekas.sch.id', name: 'Drs. Hendra Wijaya', note: 'Manajemen Sekolah' },
-  { roleId: 'uks', email: 'uks@binekas.sch.id', name: 'Ns. Rina Kartika, S.Kep', note: 'Petugas UKS' },
-  { roleId: 'keuangan', email: 'keuangan@binekas.sch.id', name: 'Ibu Maya Kusuma, S.E', note: 'Keuangan & Notifikasi WA' },
-  { roleId: 'orang_tua', email: 'ortu.rafli@binekas.sch.id', name: 'Bapak Teguh Mahendra', note: 'Orang Tua Rafli' },
-  { roleId: 'orang_tua', email: 'ortu.cantika@binekas.sch.id', name: 'Ibu Wulan Maharani', note: 'Orang Tua Cantika' },
-  { roleId: 'admin_it', email: 'admin.it@binekas.sch.id', name: 'Tim IT Sekolah Binekas', note: 'Admin IT' }
+  { roleId: 'orang_tua', email: 'ortu.rafli@binekas.sch.id', label: 'Orang Tua', note: 'Portal Keluarga & Kehadiran Anak' },
+  { roleId: 'tim_kelas', email: 'wali.5binangkit@binekas.sch.id', label: 'Wali Kelas / Guru', note: 'Input Absensi & Rekap Kelas' },
+  { roleId: 'uks', email: 'uks@binekas.sch.id', label: 'UKS', note: 'Kesehatan & Tindak Lanjut UKS' },
+  { roleId: 'admin_it', email: 'admin.it@binekas.sch.id', label: 'IT / Manajemen', note: 'Pengelola Sistem, Jadwal & Akun' },
+  { roleId: 'manajemen', email: 'manajemen@binekas.sch.id', label: 'Kepala Sekolah', note: 'Pemantauan & Persetujuan Sekolah' }
 ];
+
+export const LOGIN_ROLE_IDS = ['orang_tua', 'tim_kelas', 'uks', 'admin_it', 'manajemen'];
+export const LOGIN_ROLE_OPTIONS = LOGIN_ROLE_IDS.map((id) =>
+  ROLES.find((r) => r.id === id)
+).filter(Boolean);
 
 /**
  * Pemetaan ENUM public.academic_phase
@@ -381,6 +384,28 @@ export const INPUT_METHOD_LABELS = {
   manual: 'Input Manual',
   qr_code: 'Input Manual'
 };
+
+export const ACADEMIC_YEAR_OPTIONS = [
+  '2026-2027',
+  '2025-2026',
+  '2024-2025'
+];
+
+export const SEMESTER_OPTIONS = [
+  { id: 'semua', label: 'Semua Semester' },
+  { id: '1', label: 'Semester 1 (Ganjil • Jul–Des)' },
+  { id: '2', label: 'Semester 2 (Genap • Jan–Jun)' }
+];
+
+/**
+ * Standar semester kalender akademik Indonesia:
+ * Semester 1 (Ganjil): Juli (7) – Desember (12)
+ * Semester 2 (Genap): Januari (1) – Juni (6)
+ */
+export function getSemesterFromMonthNumber(monthNumber) {
+  const m = Number(monthNumber);
+  return m >= 7 ? 1 : 2;
+}
 
 export function getRecentMonthOptions(count = 6) {
   const result = [];

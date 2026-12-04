@@ -3,12 +3,15 @@ import { useAuth } from './AuthContext';
 import { getTodayJakartaIso, combineDateAndWibTime } from '../utils/formatters';
 import {
   fetchActiveAcademicYear,
+  fetchAllAcademicYears,
+  createAcademicYear,
   fetchClasses,
   fetchStudents,
   fetchAcademicCalendar,
   findHolidayForDate,
   importMasterStudents,
   createSingleStudent,
+  promoteStudentsToClass,
   bulkUpdateClassSchedules
 } from '../services/masterDataService';
 import {
@@ -36,6 +39,8 @@ export function SchoolProvider({ children }) {
   const [selectedDate, setSelectedDate] = useState(() => getTodayJakartaIso());
 
   // Master data dinamis dari Supabase
+  const [academicYears, setAcademicYears] = useState([]);
+  const [selectedAcademicYearId, setSelectedAcademicYearId] = useState('');
   const [activeAcademicYear, setActiveAcademicYear] = useState(null);
   const [classes, setClasses] = useState([]);
   const [students, setStudents] = useState([]);
@@ -84,14 +89,23 @@ export function SchoolProvider({ children }) {
 
     setMasterLoading(true);
     try {
-      const ay = await fetchActiveAcademicYear();
-      setActiveAcademicYear(ay);
+      const [ayList, ayActive] = await Promise.all([
+        fetchAllAcademicYears(),
+        fetchActiveAcademicYear()
+      ]);
+      setAcademicYears(ayList);
+      const resolvedAy =
+        ayList.find((y) => y.id === selectedAcademicYearId) || ayActive || ayList[0] || null;
+      setActiveAcademicYear(resolvedAy);
+      if (!selectedAcademicYearId && resolvedAy?.id) {
+        setSelectedAcademicYearId(resolvedAy.id);
+      }
 
       const includeParents = profile.role !== 'uks';
       const [clsList, studentList, calList] = await Promise.all([
-        fetchClasses(ay?.id || null),
+        fetchClasses(null),
         fetchStudents({ includeParents }),
-        fetchAcademicCalendar(ay?.id || null)
+        fetchAcademicCalendar(resolvedAy?.id || null)
       ]);
 
       setClasses(clsList);
@@ -102,7 +116,7 @@ export function SchoolProvider({ children }) {
     } finally {
       setMasterLoading(false);
     }
-  }, [profile?.id, profile?.role, addToast]);
+  }, [profile?.id, profile?.role, selectedAcademicYearId, addToast]);
 
   useEffect(() => {
     refreshMasterData();
@@ -394,6 +408,29 @@ export function SchoolProvider({ children }) {
     [refreshMasterData, bumpDataVersion, addToast]
   );
 
+  // Aksi: Kenaikan kelas siswa otomatis (pindah ke kelas tujuan)
+  const handlePromoteStudents = useCallback(
+    async ({ studentIds, targetClassId }) => {
+      try {
+        const updated = await promoteStudentsToClass({ studentIds, targetClassId });
+        await refreshMasterData();
+        bumpDataVersion();
+        const targetName = classes.find((c) => c.id === targetClassId)?.name || 'kelas tujuan';
+        addToast(
+          'success',
+          'Kenaikan Kelas Berhasil',
+          `${updated.length} siswa berhasil dipindahkan ke ${targetName}.`
+        );
+        return { ok: true, data: updated };
+      } catch (err) {
+        const msg = translateSupabaseError(err, 'Gagal memproses kenaikan kelas.');
+        addToast('error', 'Kenaikan Kelas Gagal', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [classes, refreshMasterData, bumpDataVersion, addToast]
+  );
+
   // Aksi: Impor Master Siswa CSV (admin_tu / admin_it)
   const handleCommitCsvStudentsImport = useCallback(
     async (validStudentRows) => {
@@ -459,6 +496,31 @@ export function SchoolProvider({ children }) {
     [bumpDataVersion, addToast]
   );
 
+  const handleCreateAcademicYear = useCallback(
+    async (payload) => {
+      try {
+        const created = await createAcademicYear(payload);
+        const list = await fetchAllAcademicYears();
+        setAcademicYears(list);
+        if (created?.id) {
+          setSelectedAcademicYearId(created.id);
+          if (created.is_active) setActiveAcademicYear(created);
+        }
+        addToast(
+          'success',
+          'Tahun Ajaran Ditambahkan',
+          `TA ${created.name} • Semester ${created.semester} siap digunakan.`
+        );
+        return { ok: true, data: created };
+      } catch (err) {
+        const msg = translateSupabaseError(err, 'Gagal menambahkan Tahun Ajaran.');
+        addToast('error', 'Gagal Menambah Tahun Ajaran', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [addToast]
+  );
+
   const handleLogout = useCallback(async () => {
     await signOut();
     addToast('info', 'Sesi Berakhir', 'Anda telah keluar dari Portal Kehadiran Sekolah Binekas.');
@@ -473,6 +535,9 @@ export function SchoolProvider({ children }) {
     setActiveModule,
     selectedDate,
     setSelectedDate,
+    academicYears,
+    selectedAcademicYearId,
+    setSelectedAcademicYearId,
     activeAcademicYear,
     classes,
     students,
@@ -492,6 +557,8 @@ export function SchoolProvider({ children }) {
     handleCommitCsvAttendanceImport,
     handleCommitCsvStudentsImport,
     handleCreateStudent,
+    handlePromoteStudents,
+    handleCreateAcademicYear,
     handleUpdateUksRecord,
     handleSendParentNotification,
     handleLogout,

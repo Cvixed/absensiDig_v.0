@@ -25,7 +25,8 @@ export default function LoginPage({ onNotify }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [showPilotDrawer, setShowPilotDrawer] = useState(false);
+  const [showPilotDrawer, setShowPilotDrawer] = useState(true);
+  const [selectedRoleEmail, setSelectedRoleEmail] = useState('');
   const [showForgotHelp, setShowForgotHelp] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -46,24 +47,11 @@ export default function LoginPage({ onNotify }) {
     }
   };
 
-  const handleFillPilotAccount = async (pilot, autoSubmit = false) => {
-    setEmail(pilot.email);
+  const handleSelectRolePreset = (rolePreset) => {
+    setEmail(rolePreset.email);
     setPassword('Binekas2026!');
+    setSelectedRoleEmail(rolePreset.email);
     setAuthError('');
-
-    if (autoSubmit && isConfigured && !submitting) {
-      setSubmitting(true);
-      const res = await signIn({ email: pilot.email, password: 'Binekas2026!' });
-      setSubmitting(false);
-      if (res.ok && res.profile) {
-        const roleCfg = getRoleConfig(res.profile.role);
-        onNotify?.(
-          'success',
-          `Selamat Datang, ${res.profile.full_name}`,
-          `Masuk sebagai ${roleCfg.label} (${pilot.note}).`
-        );
-      }
-    }
   };
 
   return (
@@ -246,17 +234,17 @@ export default function LoginPage({ onNotify }) {
               </button>
             </form>
 
-            {/* Panel Bantuan Akun Uji Pilot (7 Peran dari supabase/seed.sql) */}
+            {/* Panel Pilihan Peran Pengguna (5 Peran) */}
             <div className="pt-4 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setShowPilotDrawer((v) => !v)}
                 aria-expanded={showPilotDrawer}
-                className="w-full flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                className="w-full min-h-[42px] flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
               >
                 <span className="inline-flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                  <span>Daftar Akun Uji Pilot (7 Peran)</span>
+                  <span>Pilih Peran Pengguna (5 Peran)</span>
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-slate-400 transition-transform ${
@@ -269,33 +257,37 @@ export default function LoginPage({ onNotify }) {
               {showPilotDrawer && (
                 <div className="mt-3 space-y-2.5">
                   <p className="text-[11px] text-slate-500 px-1">
-                    Klik salah satu kartu akun uji dari database seed untuk mengisi email &amp; masuk
-                    otomatis ke lingkungan Supabase lokal/staging Anda:
+                    Pilih salah satu peran di bawah untuk mengisi email dan kata sandi langsung ke
+                    kolom input (sementara), lalu tekan <strong>Masuk Sekarang</strong>.
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {PILOT_ACCOUNTS.map((pilot) => {
-                      const roleCfg = getRoleConfig(pilot.roleId);
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {PILOT_ACCOUNTS.map((rolePreset) => {
+                      const roleCfg = getRoleConfig(rolePreset.roleId);
+                      const isSelected = selectedRoleEmail === rolePreset.email && email === rolePreset.email;
                       return (
                         <button
-                          key={pilot.email}
+                          key={rolePreset.email}
                           type="button"
                           disabled={!isConfigured || submitting}
-                          onClick={() => handleFillPilotAccount(pilot, true)}
-                          className="text-left p-3 rounded-xl border border-slate-200 bg-white hover:border-[#0099A8]/50 hover:bg-[#0099A8]/[0.03] disabled:opacity-50 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                          aria-pressed={isSelected}
+                          onClick={() => handleSelectRolePreset(rolePreset)}
+                          className={`text-left min-h-[60px] p-3.5 rounded-xl border transition active:scale-[0.99] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                            isSelected
+                              ? 'border-[#0099A8] bg-[#0099A8]/[0.07] ring-1 ring-[#0099A8]'
+                              : 'border-slate-200 bg-white hover:border-[#0099A8]/50 hover:bg-[#0099A8]/[0.03]'
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-[#1E293B] truncate">
-                              {pilot.name}
+                            <span className="text-xs sm:text-sm font-extrabold text-[#1E293B] truncate">
+                              {rolePreset.label}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${roleCfg.badgeClass}`}
-                            >
-                              {roleCfg.shortLabel}
-                            </span>
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${roleCfg.dotClass}`}
+                              aria-hidden="true"
+                            />
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 truncate">{pilot.email}</p>
-                          <p className="text-[10px] font-semibold text-[#006F7A] mt-0.5 truncate">
-                            {pilot.note}
+                          <p className="text-[11px] font-medium text-slate-600 mt-1 truncate">
+                            {rolePreset.note}
                           </p>
                         </button>
                       );

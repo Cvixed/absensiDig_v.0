@@ -13,15 +13,18 @@ import {
   X,
   FileDown,
   Loader2,
-  UserPlus
+  UserPlus,
+  ArrowRight
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import {
+  ACADEMIC_YEAR_OPTIONS,
   getRecentMonthOptions,
   normalizeAttendanceStatus,
   getStatusMeta,
   getUksStatusMeta
 } from '../constants/schoolConfig';
+import rekapDinasSummaries from '../data/rekapDinasSummaries.json';
 import {
   formatDateIndo,
   formatTimeWIB,
@@ -31,7 +34,8 @@ import {
   downloadCsvFile,
   downloadExcelFile,
   parseCsvText,
-  parseExcelArrayBuffer
+  parseExcelArrayBuffer,
+  parseBinekasStudentExcel
 } from '../utils/csv';
 import { fetchDailyAttendance } from '../services/attendanceService';
 import { fetchMonthlyReport, fetchWeeklyReport } from '../services/reportService';
@@ -79,7 +83,7 @@ const SCOPE_META = {
  * Halaman Pusat Export CSV & Impor Data Kehadiran/Master Siswa SD Binekas
  * terhubung langsung ke PostgreSQL Supabase, dipisah per cakupan (harian, bulanan, mingguan).
  */
-export default function CsvExportModule({ scope = 'harian' }) {
+export default function CsvExportModule({ scope: initialScope = 'harian' }) {
   const {
     classes,
     students,
@@ -88,8 +92,14 @@ export default function CsvExportModule({ scope = 'harian' }) {
     dataVersion,
     handleCommitCsvAttendanceImport,
     handleCommitCsvStudentsImport,
+    handlePromoteStudents,
     addToast
   } = useSchool();
+
+  const [scope, setScope] = useState(initialScope);
+  useEffect(() => {
+    setScope(initialScope);
+  }, [initialScope]);
 
   const scopeConfig = SCOPE_META[scope] || SCOPE_META.harian;
   const monthOptions = useMemo(() => getRecentMonthOptions(6), []);
@@ -98,11 +108,17 @@ export default function CsvExportModule({ scope = 'harian' }) {
   const canAddStudent = Boolean(currentRole?.canAddStudent);
 
   const [activeTab, setActiveTab] = useState(scopeConfig.defaultTab);
+  const [selectedPhase, setSelectedPhase] = useState('semua');
   const [selectedClass, setSelectedClass] = useState('semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [csvDelimiter, setCsvDelimiter] = useState(',');
+  const [dinasAcademicYear, setDinasAcademicYear] = useState('2026-2027');
   const [forceTargetClass, setForceTargetClass] = useState(true);
   const [addStudentOpen, setAddStudentOpen] = useState(false);
+  const [promoteModalOpen, setPromoteModalOpen] = useState(false);
+  const [promoteFromClassId, setPromoteFromClassId] = useState('');
+  const [promoteToClassId, setPromoteToClassId] = useState('');
+  const [promoting, setPromoting] = useState(false);
 
   useEffect(() => {
     setActiveTab(scopeConfig.defaultTab);
@@ -117,7 +133,9 @@ export default function CsvExportModule({ scope = 'harian' }) {
 
   // Filter Bulanan & Mingguan
   const [selectedMonth, setSelectedMonth] = useState(monthOptions[0].id);
-  const [weekStart, setWeekStart] = useState(() => getWeekStartIso(selectedDate));
+  const [selectedDayName, setSelectedDayName] = useState('semua');
+  const [selectedWeekFilter, setSelectedWeekFilter] = useState('semua');
+  const weekStart = useMemo(() => getWeekStartIso(selectedDate), [selectedDate]);
 
   // Data dari Supabase
   const [dailyRows, setDailyRows] = useState([]);
@@ -143,10 +161,26 @@ export default function CsvExportModule({ scope = 'harian' }) {
   const importClassSelectId = useId();
   const studentClassSelectId = useId();
 
+  const handlePhaseChange = (nextPhase) => {
+    setSelectedPhase(nextPhase);
+    if (nextPhase !== 'semua' && selectedClass !== 'semua') {
+      const cls = classes.find((c) => c.id === selectedClass);
+      if (cls && cls.phase !== nextPhase) {
+        setSelectedClass('semua');
+      }
+    }
+  };
+
   const importScopedStudents = useMemo(() => {
-    if (selectedClass === 'semua') return students;
-    return students.filter((s) => s.class_id === selectedClass);
-  }, [students, selectedClass]);
+    return students.filter((s) => {
+      if (selectedClass !== 'semua' && s.class_id !== selectedClass) return false;
+      if (selectedPhase !== 'semua') {
+        const cls = classes.find((c) => c.id === s.class_id);
+        if (cls && cls.phase !== selectedPhase) return false;
+      }
+      return true;
+    });
+  }, [students, classes, selectedClass, selectedPhase]);
 
   const selectedClassObj = useMemo(
     () => classes.find((c) => c.id === selectedClass) || null,
@@ -176,14 +210,14 @@ export default function CsvExportModule({ scope = 'harian' }) {
             if (active) setDailyRows(data);
           }
         } else if (activeTab === 'bulanan') {
-          const data = await fetchMonthlyReport({
-            yearMonth: selectedMonth,
+          const data = await fetchWeeklyReport({
+            weekStart: null,
             classId: clsParam
           });
           if (active) setMonthlyRows(data);
         } else if (activeTab === 'mingguan') {
           const data = await fetchWeeklyReport({
-            weekStart: weekStart || null,
+            weekStart: null,
             classId: clsParam
           });
           if (active) setWeeklyRows(data);
@@ -226,12 +260,15 @@ export default function CsvExportModule({ scope = 'harian' }) {
       ];
 
       const filtered = dailyRows.filter((r) => {
+        const matchPhase =
+          selectedPhase === 'semua' ||
+          classes.find((c) => c.id === r.class_id)?.phase === selectedPhase;
         const matchStatus = statusFilter === 'semua' || r.status === statusFilter;
         const name = r.students?.full_name || '';
         const nis = r.students?.nis || '';
         const nisn = r.students?.nisn || '';
         const matchQ = !q || name.toLowerCase().includes(q) || nis.includes(q) || nisn.includes(q);
-        return matchStatus && matchQ;
+        return matchPhase && matchStatus && matchQ;
       });
 
       const rows = filtered.map((r) => [
@@ -262,66 +299,73 @@ export default function CsvExportModule({ scope = 'harian' }) {
 
     if (activeTab === 'bulanan') {
       const headers = [
-        'Bulan',
+        'Pekan',
         'Kelas',
         'Fase',
         'NIS',
-        'NISN',
         'Nama Siswa',
         'Jenis Kelamin',
-        'Hari Efektif',
         'Hadir',
         'Terlambat',
         'Sakit',
         'Izin',
         'Alpa',
         'Pulang Awal',
-        'Total Menit Telat',
         'Persentase Hadir (%)'
       ];
 
       const filtered = monthlyRows.filter((r) => {
+        const matchMonth =
+          !selectedMonth ||
+          (r.week_start || '').startsWith(selectedMonth) ||
+          (r.week_end || '').startsWith(selectedMonth);
+        const clsObj = classes.find((c) => c.id === r.class_id);
+        const matchPhase = selectedPhase === 'semua' || clsObj?.phase === selectedPhase;
         const matchQ =
           !q ||
           (r.student_name || '').toLowerCase().includes(q) ||
-          (r.nis || '').includes(q) ||
-          (r.nisn || '').includes(q);
-        return matchQ;
+          (r.nis || '').includes(q);
+        return matchMonth && matchPhase && matchQ;
       });
 
-      const rows = filtered.map((r) => [
-        r.year_month,
-        r.class_name,
-        r.phase,
-        r.nis,
-        r.nisn || '',
-        r.student_name,
-        formatGenderLabel(r.gender),
-        r.effective_school_days,
-        r.hadir_count,
-        r.terlambat_count,
-        r.sakit_count,
-        r.izin_count,
-        r.alpa_count,
-        r.pulang_awal_count,
-        r.total_late_minutes,
-        `${r.attendance_rate_pct}%`
-      ]);
+      const uniqueWeekStarts = Array.from(
+        new Set(filtered.map((r) => r.week_start).filter(Boolean))
+      ).sort();
 
-      const baseFilename = `Rekap_Bulanan_${selectedMonth}_${classNameSlug}`;
+      const rows = filtered.map((r) => {
+        const clsObj = classes.find((c) => c.id === r.class_id);
+        const weekIndex = r.week_start ? uniqueWeekStarts.indexOf(r.week_start) + 1 : 1;
+        return [
+          `Pekan ${weekIndex > 0 ? weekIndex : 1}`,
+          r.class_name,
+          clsObj?.phase || '-',
+          r.nis,
+          r.student_name,
+          formatGenderLabel(r.gender),
+          r.hadir_count,
+          r.terlambat_count,
+          r.sakit_count,
+          r.izin_count,
+          r.alpa_count,
+          r.pulang_awal_count,
+          `${r.attendance_rate_pct}%`
+        ];
+      });
+
+      const baseFilename = `Rekap_Bulanan_Mingguan_${selectedMonth}_${classNameSlug}`;
       return {
         headers,
         rows,
         filename: `${baseFilename}.csv`,
         excelFilename: `${baseFilename}.xlsx`,
-        sheetName: 'Rekap Bulanan'
+        sheetName: 'Rekap Mingguan Bulanan'
       };
     }
 
-    // Laporan Mingguan
+    // Laporan Mingguan (Filter Nama Hari Senin-Sabtu & Pekan ke-berapa)
     const headers = [
-      'Minggu Mulai',
-      'Minggu Selesai',
+      'Hari',
+      'Pekan',
       'Kelas',
       'NIS',
       'Nama Siswa',
@@ -336,30 +380,47 @@ export default function CsvExportModule({ scope = 'harian' }) {
       'Ringkasan Catatan'
     ];
 
+    const allWeekStarts = Array.from(
+      new Set(weeklyRows.map((r) => r.week_start).filter(Boolean))
+    ).sort();
+
     const filtered = weeklyRows.filter((r) => {
+      const clsObj = classes.find((c) => c.id === r.class_id);
+      const matchPhase = selectedPhase === 'semua' || clsObj?.phase === selectedPhase;
+      const matchWeek = selectedWeekFilter === 'semua' || r.week_start === selectedWeekFilter;
       const matchQ =
         !q || (r.student_name || '').toLowerCase().includes(q) || (r.nis || '').includes(q);
-      return matchQ;
+      return matchPhase && matchWeek && matchQ;
     });
 
-    const rows = filtered.map((r) => [
-      r.week_start,
-      r.week_end,
-      r.class_name,
-      r.nis,
-      r.student_name,
-      formatGenderLabel(r.gender),
-      r.hadir_count,
-      r.terlambat_count,
-      r.sakit_count,
-      r.izin_count,
-      r.alpa_count,
-      r.pulang_awal_count,
-      `${r.attendance_rate_pct}%`,
-      r.notes_summary || ''
-    ]);
+    const dayLabel = selectedDayName === 'semua' ? 'Senin–Sabtu' : selectedDayName;
 
-    const baseFilename = `Laporan_Mingguan_${weekStart || 'Semua'}_${classNameSlug}`;
+    const rows = filtered.map((r) => {
+      const pekanNo = r.week_start ? allWeekStarts.indexOf(r.week_start) + 1 : 1;
+      return [
+        dayLabel,
+        `Pekan ${pekanNo > 0 ? pekanNo : 1} (${r.week_start} s/d ${r.week_end})`,
+        r.class_name,
+        r.nis,
+        r.student_name,
+        formatGenderLabel(r.gender),
+        r.hadir_count,
+        r.terlambat_count,
+        r.sakit_count,
+        r.izin_count,
+        r.alpa_count,
+        r.pulang_awal_count,
+        `${r.attendance_rate_pct}%`,
+        r.notes_summary || ''
+      ];
+    });
+
+    const weekTag =
+      selectedWeekFilter === 'semua'
+        ? 'Semua_Pekan'
+        : `Pekan_${Math.max(1, allWeekStarts.indexOf(selectedWeekFilter) + 1)}`;
+    const dayTag = selectedDayName === 'semua' ? 'Senin_Sabtu' : selectedDayName;
+    const baseFilename = `Laporan_Mingguan_${weekTag}_${dayTag}_${classNameSlug}`;
     return {
       headers,
       rows,
@@ -374,12 +435,14 @@ export default function CsvExportModule({ scope = 'harian' }) {
     weeklyRows,
     searchQuery,
     statusFilter,
+    selectedPhase,
     selectedClass,
     classes,
     startDate,
     endDate,
     selectedMonth,
-    weekStart
+    selectedDayName,
+    selectedWeekFilter
   ]);
 
   const activeRawRowsCount =
@@ -419,13 +482,20 @@ export default function CsvExportModule({ scope = 'harian' }) {
   /**
    * Membaca file unggahan (.csv/.txt atau .xlsx/.xls) menjadi { headers, rows } lalu meneruskannya ke parser.
    */
-  const readSpreadsheetFile = (file, onParsed) => {
+  const readSpreadsheetFile = (file, onParsed, { preferBinekasMaster = false } = {}) => {
     if (!file) return;
     const isExcel = /\.(xlsx|xls)$/i.test(file.name);
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
         if (isExcel) {
+          if (preferBinekasMaster) {
+            const binekasData = parseBinekasStudentExcel(ev.target?.result);
+            if (binekasData) {
+              onParsed(binekasData, file.name);
+              return;
+            }
+          }
           onParsed(parseExcelArrayBuffer(ev.target?.result), file.name);
         } else if (typeof ev.target?.result === 'string') {
           onParsed(parseCsvText(ev.target.result), file.name);
@@ -449,6 +519,24 @@ export default function CsvExportModule({ scope = 'harian' }) {
   const parseAttendanceData = ({ headers, rows }, fileName) => {
     if (headers.length === 0 || rows.length === 0) {
       addToast('warning', 'Berkas Kosong', 'Pastikan file memiliki header dan minimal 1 baris data.');
+      return;
+    }
+
+    const headerJoined = headers.join(' ').toUpperCase();
+    const firstRowsJoined = rows
+      .slice(0, 8)
+      .map((r) => (r?.[0] || '').toUpperCase())
+      .join(' ');
+    if (
+      headerJoined.includes('DATA SISWA') ||
+      firstRowsJoined.includes('KELAS ') ||
+      firstRowsJoined.includes('HOME ROOM')
+    ) {
+      addToast(
+        'warning',
+        'Berkas Ini Adalah Master Data Siswa',
+        'File yang Anda unggah adalah daftar siswa sekolah. Silakan unggah melalui tab "Impor Master Siswa".'
+      );
       return;
     }
 
@@ -717,12 +805,38 @@ export default function CsvExportModule({ scope = 'harian' }) {
           </div>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Jenis ekspor dan impor data"
-          className="mt-5 pt-4 border-t border-slate-200 flex flex-wrap gap-2"
-        >
-          {tabs.map((tab) => {
+        <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+              Filter Cakupan:
+            </span>
+            {[
+              { id: 'harian', label: 'Input Absen' },
+              { id: 'bulanan', label: 'Rekap Bulanan' },
+              { id: 'mingguan', label: 'Laporan Mingguan' }
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={scope === item.id}
+                onClick={() => setScope(item.id)}
+                className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  scope === item.id
+                    ? 'bg-[#0099A8]/12 text-[#006F7A] border-[#0099A8] ring-1 ring-[#0099A8]/40'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Jenis ekspor dan impor data"
+            className="flex flex-wrap gap-2"
+          >
+            {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -743,6 +857,7 @@ export default function CsvExportModule({ scope = 'harian' }) {
               </button>
             );
           })}
+          </div>
         </div>
       </section>
 
@@ -750,6 +865,8 @@ export default function CsvExportModule({ scope = 'harian' }) {
       {activeTab !== 'impor_absensi' && activeTab !== 'impor_siswa' && (
         <>
           <ClassSearchFilterBar
+            selectedPhase={selectedPhase}
+            onPhaseChange={handlePhaseChange}
             selectedClass={selectedClass}
             onClassChange={setSelectedClass}
             searchQuery={searchQuery}
@@ -839,21 +956,55 @@ export default function CsvExportModule({ scope = 'harian' }) {
                 )}
 
                 {activeTab === 'mingguan' && (
-                  <div className="lg:min-w-[180px]">
-                    <label
-                      htmlFor={weekInputId}
-                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                    >
-                      Pekan Mulai (Senin)
-                    </label>
-                    <input
-                      id={weekInputId}
-                      type="date"
-                      value={weekStart}
-                      onChange={(e) => setWeekStart(e.target.value ? getWeekStartIso(e.target.value) : '')}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm font-semibold text-slate-800 tabular-nums"
-                    />
-                  </div>
+                  <>
+                    <div className="lg:min-w-[160px]">
+                      <label
+                        htmlFor={weekInputId}
+                        className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                      >
+                        Pilih Hari
+                      </label>
+                      <select
+                        id={weekInputId}
+                        value={selectedDayName}
+                        onChange={(e) => setSelectedDayName(e.target.value)}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <option value="semua">Semua Hari (Senin–Sabtu)</option>
+                        {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'].map((hari) => (
+                          <option key={hari} value={hari}>
+                            {hari}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="lg:min-w-[200px]">
+                      <label
+                        htmlFor="mingguan-pekan-filter"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                      >
+                        Filter Pekan
+                      </label>
+                      <select
+                        id="mingguan-pekan-filter"
+                        value={selectedWeekFilter}
+                        onChange={(e) => setSelectedWeekFilter(e.target.value)}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <option value="semua">Semua Pekan</option>
+                        {Array.from(new Set(weeklyRows.map((r) => r.week_start).filter(Boolean)))
+                          .sort()
+                          .map((ws, idx) => {
+                            const sample = weeklyRows.find((r) => r.week_start === ws);
+                            return (
+                              <option key={ws} value={ws}>
+                                Pekan {idx + 1} ({ws} s/d {sample?.week_end || ws})
+                              </option>
+                            );
+                          })}
+                      </select>
+                    </div>
+                  </>
                 )}
               </>
             }
@@ -956,6 +1107,92 @@ export default function CsvExportModule({ scope = 'harian' }) {
               </div>
             )}
           </section>
+
+          {activeTab === 'harian' && (
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#15803D]/10 text-[#15803D] border border-[#15803D]/25">
+                  <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Template Resmi Dinas Pendidikan</span>
+                </div>
+                <h3 className="font-display text-base sm:text-lg font-extrabold text-[#1E293B]">
+                  Export Rekap Dinas (.xlsx)
+                </h3>
+                <p className="text-xs text-slate-500 max-w-2xl">
+                  Unduh rekap kehadiran resmi SD Binekas dalam format template Dinas (4 blok Semester I &amp; II, jumlah siswa aktif, total Sakit/Izin/Alpa, dan persentase kehadiran otomatis).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label
+                    htmlFor="dinas-academic-year"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                  >
+                    Tahun Ajaran
+                  </label>
+                  <select
+                    id="dinas-academic-year"
+                    value={dinasAcademicYear}
+                    onChange={(e) => setDinasAcademicYear(e.target.value)}
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm font-semibold text-slate-800 cursor-pointer"
+                  >
+                    {ACADEMIC_YEAR_OPTIONS.map((ta) => (
+                      <option key={ta} value={ta}>
+                        TA {ta.replace('-', '/')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const laravelBase = (import.meta.env.VITE_LARAVEL_API_URL || '').replace(/\/$/, '');
+                    if (laravelBase) {
+                      window.open(
+                        `${laravelBase}/export/rekap-dinas?tahun_ajaran=${encodeURIComponent(dinasAcademicYear)}`,
+                        '_blank',
+                        'noopener,noreferrer'
+                      );
+                      return;
+                    }
+                    const rowsForYear = rekapDinasSummaries
+                      .filter((r) => r.academic_year === dinasAcademicYear)
+                      .map((r) => [
+                        `Semester ${r.semester}`,
+                        `${r.month_name} ${r.year}`,
+                        r.class_name,
+                        r.student_count,
+                        r.total_sakit,
+                        r.total_izin,
+                        r.total_alpa,
+                        `${Number(r.attendance_percentage).toFixed(2)}%`
+                      ]);
+                    if (rowsForYear.length === 0) {
+                      addToast('error', 'Data Kosong', `Belum ada data rekap Dinas untuk TA ${dinasAcademicYear}.`);
+                      return;
+                    }
+                    downloadExcelFile(
+                      `REKAP_KEHADIRAN_SD_BINEKAS_TA_${dinasAcademicYear}.xlsx`,
+                      ['Semester', 'Bulan', 'Kelas', 'Jumlah Siswa', 'Total Sakit', 'Total Izin', 'Total Alpa', 'Persentase Kehadiran (%)'],
+                      rowsForYear,
+                      `TA ${dinasAcademicYear}`
+                    );
+                    addToast(
+                      'success',
+                      'Rekap Dinas Diunduh',
+                      `REKAP_KEHADIRAN_SD_BINEKAS_TA_${dinasAcademicYear}.xlsx (${rowsForYear.length} baris) berhasil diunduh.`
+                    );
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm transition cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" aria-hidden="true" />
+                  <span>Export Rekap Dinas (.xlsx)</span>
+                </button>
+              </div>
+            </section>
+          )}
         </>
       )}
 
@@ -1267,6 +1504,25 @@ export default function CsvExportModule({ scope = 'harian' }) {
                   <span>Tambah Siswa Satuan</span>
                 </button>
               )}
+              {canImportStudents && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstCls = selectedClassObj || classes[0];
+                    setPromoteFromClassId(firstCls?.id || '');
+                    const nextCls =
+                      classes.find((c) => c.grade_level === (firstCls?.grade_level || 0) + 1) ||
+                      classes[1] ||
+                      classes[0];
+                    setPromoteToClassId(nextCls?.id || '');
+                    setPromoteModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] text-white text-xs font-bold cursor-pointer"
+                >
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  <span>Kenaikan Kelas</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleDownloadStudentTemplate('csv')}
@@ -1331,7 +1587,7 @@ export default function CsvExportModule({ scope = 'harian' }) {
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) {
-                    readSpreadsheetFile(f, parseStudentMasterData);
+                    readSpreadsheetFile(f, parseStudentMasterData, { preferBinekasMaster: true });
                   }
                   e.target.value = '';
                 }}
@@ -1427,6 +1683,121 @@ export default function CsvExportModule({ scope = 'harian' }) {
         onClose={() => setAddStudentOpen(false)}
         defaultClassId={selectedClass}
       />
+
+      {promoteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !promoting) setPromoteModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="promote-modal-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full overflow-hidden"
+          >
+            <div className="px-5 py-4 bg-[#0099A8] text-white flex items-center justify-between gap-3">
+              <div>
+                <h2 id="promote-modal-title" className="font-display font-extrabold text-base">
+                  Kenaikan Kelas Siswa
+                </h2>
+                <p className="text-xs text-white/85">
+                  Pindahkan seluruh siswa dari kelas asal ke kelas tujuan secara otomatis
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={promoting}
+                onClick={() => setPromoteModalOpen(false)}
+                aria-label="Tutup jendela kenaikan kelas"
+                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-[#1E293B] mb-1">
+                  Kelas Asal
+                </label>
+                <select
+                  value={promoteFromClassId}
+                  onChange={(e) => setPromoteFromClassId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm font-semibold cursor-pointer"
+                >
+                  {classes.map((c) => {
+                    const cnt = students.filter((s) => s.class_id === c.id).length;
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({cnt} siswa)
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#1E293B] mb-1">
+                  Kelas Tujuan (Naik Kelas ke)
+                </label>
+                <select
+                  value={promoteToClassId}
+                  onChange={(e) => setPromoteToClassId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm font-semibold cursor-pointer"
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {(() => {
+                const sourceStudents = students.filter((s) => s.class_id === promoteFromClassId);
+                const sameClass = promoteFromClassId && promoteFromClassId === promoteToClassId;
+                return (
+                  <>
+                    <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                      Sebanyak <strong className="text-[#006F7A]">{sourceStudents.length} siswa</strong>{' '}
+                      akan langsung diperbarui kelasnya di database dan tersinkron ke seluruh modul.
+                    </p>
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        disabled={promoting}
+                        onClick={() => setPromoteModalOpen(false)}
+                        className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={promoting || sourceStudents.length === 0 || sameClass}
+                        onClick={async () => {
+                          setPromoting(true);
+                          const res = await handlePromoteStudents({
+                            studentIds: sourceStudents.map((s) => s.id),
+                            targetClassId: promoteToClassId
+                          });
+                          setPromoting(false);
+                          if (res.ok) setPromoteModalOpen(false);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {promoting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                        <span>Proses Kenaikan Kelas</span>
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

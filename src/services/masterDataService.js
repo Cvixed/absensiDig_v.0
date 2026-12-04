@@ -18,6 +18,83 @@ export async function fetchActiveAcademicYear() {
 }
 
 /**
+ * Mengambil seluruh daftar Tahun Ajaran untuk filter periode (mulai 2024/2025 ke atas).
+ */
+export async function fetchAllAcademicYears() {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase
+    .from('academic_years')
+    .select('*')
+    .gte('name', '2024/2025')
+    .order('name', { ascending: false })
+    .order('semester', { ascending: true });
+
+  if (error) throw new Error(translateSupabaseError(error, 'Gagal memuat daftar tahun ajaran.'));
+  return data || [];
+}
+
+/**
+ * Menambahkan Tahun Ajaran & Semester baru (untuk semester depan & selanjutnya) oleh IT / Manajemen.
+ */
+export async function createAcademicYear({ name, semester = 1, startDate, endDate, isActive = false }) {
+  const supabase = requireSupabase();
+  const cleanName = String(name || '').trim().replace('-', '/');
+  const semNum = Number(semester) === 2 ? 2 : 1;
+  if (!/^\d{4}\/\d{4}$/.test(cleanName)) {
+    throw new Error('Format Tahun Ajaran harus YYYY/YYYY (contoh: 2027/2028).');
+  }
+
+  const code = `${cleanName.replace('/', '-')}-S${semNum}`;
+
+  if (isActive) {
+    await supabase.from('academic_years').update({ is_active: false }).eq('is_active', true);
+  }
+
+  const { data, error } = await supabase
+    .from('academic_years')
+    .insert({
+      code,
+      name: cleanName,
+      semester: semNum,
+      start_date: startDate,
+      end_date: endDate,
+      is_active: Boolean(isActive)
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'Gagal menambahkan Tahun Ajaran & Semester baru.'));
+  }
+  return data;
+}
+
+/**
+ * Memindahkan daftar siswa ke kelas tujuan (kenaikan kelas otomatis).
+ */
+export async function promoteStudentsToClass({ studentIds = [], targetClassId }) {
+  const supabase = requireSupabase();
+  if (!Array.isArray(studentIds) || studentIds.length === 0) {
+    throw new Error('Pilih minimal 1 siswa untuk dinaikkan kelas.');
+  }
+  if (!targetClassId) {
+    throw new Error('Pilih kelas tujuan kenaikan kelas.');
+  }
+
+  const { data, error } = await supabase
+    .from('students')
+    .update({ class_id: targetClassId })
+    .in('id', studentIds)
+    .select('id, nis, full_name, class_id');
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'Gagal memperbarui kenaikan kelas siswa.'));
+  }
+
+  return data || [];
+}
+
+/**
  * Mengambil daftar kelas aktif (otomatis terfilter oleh RLS sesuai peran).
  */
 export async function fetchClasses(academicYearId = null) {

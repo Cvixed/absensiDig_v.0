@@ -130,7 +130,7 @@ COMMENT ON TABLE public.class_teachers IS 'Pemetaan guru/tim kelas ke kelas yang
 CREATE TABLE IF NOT EXISTS public.students (
     id                      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     nis                     text NOT NULL UNIQUE, -- Nomor Induk Siswa (kunci unik impor Excel)
-    nisn                    text UNIQUE,          -- Nomor Induk Siswa Nasional (opsional)
+    nisn                    text,                 -- Nomor Induk Siswa Nasional (opsional, non-unique karena ada NISN ganda)
     qr_token                text NOT NULL UNIQUE DEFAULT ('BNK-' || upper(replace(gen_random_uuid()::text, '-', ''))),
     full_name               text NOT NULL,
     gender                  char(1) NOT NULL CHECK (gender IN ('L', 'P')),
@@ -197,6 +197,9 @@ CREATE INDEX IF NOT EXISTS idx_class_teachers_teacher
 
 CREATE INDEX IF NOT EXISTS idx_students_class_active
     ON public.students (class_id) WHERE is_active = true;
+
+CREATE INDEX IF NOT EXISTS idx_students_nisn
+    ON public.students (nisn) WHERE nisn IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_student_parents_parent
     ON public.student_parents (parent_id, student_id);

@@ -274,3 +274,67 @@ export const parseExcelArrayBuffer = (arrayBuffer) => {
   if (matrix.length === 0) return { headers: [], rows: [] };
   return { headers: matrix[0], rows: matrix.slice(1) };
 };
+
+/**
+ * Parser khusus format resmi multi-sheet Master Siswa SD Binekas
+ * (mendeteksi baris `KELAS ...` dan baris header `NO` secara dinamis di seluruh sheet).
+ * Mengembalikan null bila workbook bukan format multi-sheet Binekas.
+ *
+ * @param {ArrayBuffer} arrayBuffer
+ * @returns {{ headers: string[], rows: string[][] } | null}
+ */
+export const parseBinekasStudentExcel = (arrayBuffer) => {
+  if (!arrayBuffer) return null;
+  const workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: true });
+  if (!workbook.SheetNames || workbook.SheetNames.length === 0) return null;
+
+  const collectedRows = [];
+  let matchedFormat = false;
+
+  for (const sheetName of workbook.SheetNames) {
+    const rawMatrix = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+      header: 1,
+      defval: '',
+      raw: true
+    });
+
+    let className = '';
+    let headerIdx = -1;
+
+    for (let i = 0; i < rawMatrix.length; i++) {
+      const col0 = formatExcelCellValue(rawMatrix[i]?.[0]);
+      if (!className && /^KELAS\s+/i.test(col0)) {
+        const cleaned = col0.replace(/^KELAS\s+/i, '').replace(/\s+/g, ' ').trim();
+        className = cleaned.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+      }
+      if (col0.toUpperCase() === 'NO') {
+        headerIdx = i;
+        break;
+      }
+    }
+
+    if (headerIdx === -1 || !className) continue;
+    matchedFormat = true;
+
+    for (let i = headerIdx + 1; i < rawMatrix.length; i++) {
+      const r = rawMatrix[i] || [];
+      const no = formatExcelCellValue(r[0]);
+      const fullName = formatExcelCellValue(r[1]).replace(/\s+/g, ' ').trim();
+      if (!/^\d+$/.test(no) || !fullName) continue;
+
+      const gender = formatExcelCellValue(r[3]).toUpperCase() === 'P' ? 'P' : 'L';
+      const ket = formatExcelCellValue(r[4]);
+      const nisn = formatExcelCellValue(r[5]);
+      const nis = formatExcelCellValue(r[6]);
+      if (!nis) continue;
+
+      collectedRows.push([nis, nisn, fullName, gender, className, ket, '', '']);
+    }
+  }
+
+  if (!matchedFormat) return null;
+  return {
+    headers: ['NIS', 'NISN', 'Nama Lengkap', 'JK', 'Kelas', 'Catatan Medis', 'Nama Wali', 'No HP'],
+    rows: collectedRows
+  };
+};

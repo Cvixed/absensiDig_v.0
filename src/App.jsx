@@ -51,19 +51,31 @@ function AuthenticatedApp() {
         return <AttendanceInputModule />;
       case 'export_csv':
       case 'export_csv_harian':
-        return <CsvExportModule key="harian" scope="harian" />;
+        return currentRole.canExportImportCsv ? (
+          <CsvExportModule key="harian" scope="harian" />
+        ) : (
+          <AttendanceInputModule />
+        );
       case 'rekap_bulanan':
         return <MonthlyRecapModule />;
       case 'export_csv_bulanan':
-        return <CsvExportModule key="bulanan" scope="bulanan" />;
+        return currentRole.canExportImportCsv ? (
+          <CsvExportModule key="bulanan" scope="bulanan" />
+        ) : (
+          <MonthlyRecapModule />
+        );
       case 'weekly_report':
         return <WeeklyReportModule />;
       case 'export_csv_mingguan':
-        return <CsvExportModule key="mingguan" scope="mingguan" />;
+        return currentRole.canExportImportCsv ? (
+          <CsvExportModule key="mingguan" scope="mingguan" />
+        ) : (
+          <WeeklyReportModule />
+        );
       case 'rapor_report':
-        return <RaportModule />;
+        return currentRole.canAccessRaport ? <RaportModule /> : <AttendanceInputModule />;
       case 'audit_log':
-        return <AuditLogModule />;
+        return currentRole.canViewAuditLogs ? <AuditLogModule /> : <AttendanceInputModule />;
       case 'teachers':
         return <TeacherManagementModule />;
       case 'schedule_settings':

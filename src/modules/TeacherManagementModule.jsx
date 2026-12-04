@@ -16,7 +16,7 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { ROLES, getRoleConfig } from '../constants/schoolConfig';
+import { LOGIN_ROLE_IDS, LOGIN_ROLE_OPTIONS, getRoleConfig } from '../constants/schoolConfig';
 import { getInitials } from '../utils/formatters';
 import {
   fetchUserDirectory,
@@ -25,6 +25,24 @@ import {
   toggleUserActiveStatus
 } from '../services/userManagementService';
 import { translateSupabaseError } from '../services/errorTranslator';
+
+const OFFICIAL_CLASS_TEACHERS = {
+  '1 Gumujeng': { homeroom: 'Bu Nunik', phone: '08997121538', team: 'Bu Bilqis (085864585343), Bu Isma (085871270275)' },
+  '1 Someah': { homeroom: 'Bu Ghina', phone: '081221550062', team: 'Bu Aul (089528916281), Bu Aci (082115221780)' },
+  '2 Rancage': { homeroom: 'Bu Bella', phone: '082119173799', team: 'Bu Ria (085724606056), Pa Fadly (085934806481)' },
+  '2 Gentur': { homeroom: 'Bu Alif', phone: '082126160701', team: 'Bu Muthia (08953899573020)' },
+  '3 Calakan': { homeroom: 'Bu Any', phone: '08121462165', team: 'Pa Fachmi (08980413446), Bu Aya (081288516494)' },
+  '3 Singer': { homeroom: 'Bu Anggi', phone: '082182180061', team: 'Bu Tia (081222500121)' },
+  '4 Jatmika': { homeroom: 'Pa Fauzan', phone: '081324104897', team: 'Bu Hana (085724420575), Bu Wida' },
+  '4 Gumanti': { homeroom: 'Bu Nurul', phone: '085659835437', team: 'Bu Sun (082321105188)' },
+  '4 Marahmay': { homeroom: 'Bu Ami', phone: '087800076770', team: 'Bu Devita (0881023396112)' },
+  '5 Rucita': { homeroom: 'Bu Gita', phone: '0895365821016', team: 'Bu Putri (08992151064)' },
+  '5 Binangkit': { homeroom: 'Bu Tami', phone: '082219019600', team: 'Bu Rim Rim (081290809321)' },
+  '5 Macakal': { homeroom: 'Pa Laksono', phone: '082320851858', team: 'Bu Annita (085722901471)' },
+  '6 Gumilang': { homeroom: 'Bu Ranita', phone: '08979494010', team: 'Bu Alia (081395067972)' },
+  '6 Sonagar': { homeroom: 'Bu Vinna', phone: '089504151344', team: 'Bu Dea (082215251012)' },
+  '6 Parigel': { homeroom: 'Pak Farhan', phone: '089652079491', team: 'Bu Annisa (087825938101)' }
+};
 
 const EMPTY_FORM = {
   full_name: '',
@@ -86,17 +104,22 @@ export default function TeacherManagementModule() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isModalOpen]);
 
+  const visibleUsers = useMemo(
+    () => users.filter((u) => LOGIN_ROLE_IDS.includes(u.role)),
+    [users]
+  );
+
   const kpi = useMemo(() => {
-    const total = users.length;
-    const activeCount = users.filter((u) => u.is_active).length;
-    const teacherCount = users.filter((u) => u.role === 'tim_kelas').length;
+    const total = visibleUsers.length;
+    const activeCount = visibleUsers.filter((u) => u.is_active).length;
+    const teacherCount = visibleUsers.filter((u) => u.role === 'tim_kelas').length;
     const inactiveCount = total - activeCount;
     return { total, activeCount, teacherCount, inactiveCount };
-  }, [users]);
+  }, [visibleUsers]);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return users.filter((u) => {
+    return visibleUsers.filter((u) => {
       const matchQ =
         !q ||
         (u.full_name || '').toLowerCase().includes(q) ||
@@ -112,7 +135,21 @@ export default function TeacherManagementModule() {
           : !u.is_active;
       return matchQ && matchRole && matchStatus;
     });
-  }, [users, searchQuery, roleFilter, statusFilter]);
+  }, [visibleUsers, searchQuery, roleFilter, statusFilter]);
+
+  const openCreateTeacherForClass = (cls, meta) => {
+    setEditingUser(null);
+    setFormData({
+      ...EMPTY_FORM,
+      full_name: meta?.homeroom || '',
+      phone: meta?.phone || '',
+      role: 'tim_kelas',
+      unit: `Wali Kelas ${cls.name}`,
+      class_ids: [cls.id]
+    });
+    setErrors({});
+    setIsModalOpen(true);
+  };
 
   const openCreateModal = () => {
     setEditingUser(null);
@@ -352,8 +389,8 @@ export default function TeacherManagementModule() {
             onChange={(e) => setRoleFilter(e.target.value)}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs sm:text-sm font-semibold cursor-pointer"
           >
-            <option value="semua">Semua Peran (7)</option>
-            {ROLES.map((r) => (
+            <option value="semua">Semua Peran (5)</option>
+            {LOGIN_ROLE_OPTIONS.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.label}
               </option>
@@ -515,6 +552,91 @@ export default function TeacherManagementModule() {
         )}
       </section>
 
+      {/* Daftar Guru & Akses Kelas Resmi (15 Kelas SD Binekas) */}
+      <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base sm:text-lg font-extrabold text-[#1E293B]">
+              Daftar Guru &amp; Akses Kelas (15 Kelas SD Binekas)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Untuk memberi akses guru ke kelas lain, klik <strong>Edit</strong> pada akun guru lalu centang kelas yang diampu, atau buat akun guru baru per kelas di bawah ini.
+            </p>
+          </div>
+          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-[#0099A8]/10 text-[#006F7A] border border-[#0099A8]/25 shrink-0">
+            {classes.length} Kelas Aktif
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-bold uppercase text-slate-600">
+                <th className="py-3 px-4">Kelas</th>
+                <th className="py-3 px-4">Wali Kelas (Home Room)</th>
+                <th className="py-3 px-4">Tim Kelas</th>
+                <th className="py-3 px-4">Akun Guru Terdaftar</th>
+                <th className="py-3 px-4 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {classes.map((cls) => {
+                const meta = OFFICIAL_CLASS_TEACHERS[cls.name] || {};
+                const assignedAccounts = users.filter((u) =>
+                  (u.classAssignments || []).some((ca) => ca.class_id === cls.id)
+                );
+                return (
+                  <tr key={cls.id} className="hover:bg-[#F8FAFC]">
+                    <td className="py-3 px-4 font-bold text-[#1E293B] whitespace-nowrap">
+                      {cls.name}
+                    </td>
+                    <td className="py-3 px-4">
+                      <p className="font-semibold text-slate-800">{cls.homeroom_teacher_name || meta.homeroom || '-'}</p>
+                      {(cls.homeroom_phone || meta.phone) && (
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          {cls.homeroom_phone || meta.phone}
+                        </p>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-slate-600 max-w-[260px]">
+                      {cls.class_team || meta.team || '-'}
+                    </td>
+                    <td className="py-3 px-4">
+                      {assignedAccounts.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {assignedAccounts.map((acc) => (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              onClick={() => openEditModal(acc)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0099A8]/10 text-[#006F7A] border border-[#0099A8]/25 font-bold hover:bg-[#0099A8]/20 cursor-pointer"
+                            >
+                              <span>{acc.full_name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 italic">Belum ada akun tertaut</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openCreateTeacherForClass(cls, meta)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#0099A8]/35 bg-[#0099A8]/8 hover:bg-[#0099A8]/15 text-xs font-bold text-[#006F7A] cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Tambah Akun Guru</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       {/* Modal Tambah / Edit Akun */}
       {isModalOpen && (
         <div
@@ -617,7 +739,7 @@ export default function TeacherManagementModule() {
                     onChange={(e) => setFormData((p) => ({ ...p, role: e.target.value }))}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm font-semibold"
                   >
-                    {ROLES.map((r) => (
+                    {LOGIN_ROLE_OPTIONS.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.label}
                       </option>
@@ -669,8 +791,30 @@ export default function TeacherManagementModule() {
 
               {/* Penugasan Kelas jika tim_kelas */}
               {formData.role === 'tim_kelas' && classes.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold text-[#1E293B]">Kelas yang Diampu:</p>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#1E293B]">
+                      Kelas yang Diampu ({formData.class_ids.length}/{classes.length}):
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((p) => ({ ...p, class_ids: classes.map((c) => c.id) }))
+                        }
+                        className="px-2.5 py-1 rounded-lg border border-[#0099A8]/35 bg-[#0099A8]/10 text-[11px] font-bold text-[#006F7A] cursor-pointer"
+                      >
+                        Pilih Semua Kelas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormData((p) => ({ ...p, class_ids: [] }))}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600 cursor-pointer"
+                      >
+                        Kosongkan
+                      </button>
+                    </div>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {classes.map((cls) => {
                       const checked = formData.class_ids.includes(cls.id);

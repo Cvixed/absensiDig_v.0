@@ -37,6 +37,7 @@ import { translateSupabaseError } from '../services/errorTranslator';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
 import UksHealthPanel from '../components/UksHealthPanel';
 import BinekasLogo from '../components/BinekasLogo';
+import DinasMonthlySummaryPanel from '../components/DinasMonthlySummaryPanel';
 
 function getAttendanceBadgeMeta(pct) {
   if (pct >= 90) {
@@ -119,6 +120,7 @@ export default function RaportModule() {
     classes,
     students,
     selectedDate,
+    activeAcademicYear,
     dataVersion,
     addToast
   } = useSchool();
@@ -766,37 +768,104 @@ export default function RaportModule() {
                   </div>
                 </section>
 
-                {/* Area Tanda Tangan */}
-                <footer className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-6 text-center text-xs sm:text-sm text-[#334155]">
-                  <div className="space-y-12">
-                    <div>
-                      <p className="text-xs text-slate-500">Mengetahui,</p>
-                      <p className="font-bold text-[#1E293B]">Orang Tua / Wali Siswa</p>
+                {/* Area Tanda Tangan Resmi (Bandung) */}
+                <footer className="pt-5 border-t border-slate-200 space-y-5">
+                  <div className="space-y-1">
+                    <p className="text-right text-xs text-slate-500 tabular-nums">
+                      Bandung, {formatDateIndo(selectedDate)}
+                    </p>
+                    <p className="text-center text-xs sm:text-sm font-semibold text-slate-600 pt-1">
+                      Mengetahui,
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-center text-xs sm:text-sm text-[#334155]">
+                    <div className="space-y-14">
+                      <div>
+                        <p className="font-bold text-[#1E293B]">Orang Tua / Wali Siswa</p>
+                      </div>
+                      <div className="border-t border-slate-300 pt-2 mx-4">
+                        <p className="font-bold text-[#1E293B]">
+                          {activeStudentMaster?.emergency_contact_name
+                            ? activeStudentMaster.emergency_contact_name
+                            : '( ........................................ )'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="border-t border-slate-300 pt-2 mx-4">
-                      <p className="font-bold text-[#1E293B]">
-                        {activeStudentMaster?.emergency_contact_name || 'Orang Tua / Wali'}
-                      </p>
+                    <div className="space-y-14">
+                      <div>
+                        <p className="font-bold text-[#1E293B]">Wali Kelas SD Binekas</p>
+                      </div>
+                      <div className="border-t border-slate-300 pt-2 mx-4">
+                        <p className="font-bold text-[#1E293B]">
+                          {classes.find((c) => c.id === activeRow.class_id)?.homeroom_teacher_name ||
+                            'Wali Kelas'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="space-y-14">
+                      <div>
+                        <p className="font-bold text-[#1E293B]">Kepala Sekolah SD Binekas</p>
+                      </div>
+                      <div className="border-t border-slate-300 pt-2 mx-4">
+                        <p className="font-bold text-[#1E293B]">Iyus Nurbaeti, M.Pd.</p>
+                      </div>
                     </div>
                   </div>
-                  <div className="space-y-12">
-                    <div>
-                      <p className="text-xs text-slate-500">{activeRow.class_name}</p>
-                      <p className="font-bold text-[#1E293B]">Wali Kelas SD Binekas</p>
-                    </div>
-                    <div className="border-t border-slate-300 pt-2 mx-4">
-                      <p className="font-bold text-[#1E293B]">Wali Kelas</p>
-                    </div>
-                  </div>
-                  <div className="space-y-12">
-                    <div>
-                      <p className="text-xs text-slate-500 tabular-nums">{formatDateIndo(selectedDate)}</p>
-                      <p className="font-bold text-[#1E293B]">Kepala Sekolah SD Binekas</p>
-                    </div>
-                    <div className="border-t border-slate-300 pt-2 mx-4">
-                      <p className="font-bold text-[#1E293B]">Drs. Hendra Wijaya</p>
-                    </div>
-                  </div>
+
+                  {/* Footer Waktu Pencetakan & Barcode Verifikasi */}
+                  {(() => {
+                    const now = new Date();
+                    const ddmmyyyy = `${String(now.getDate()).padStart(2, '0')}-${String(
+                      now.getMonth() + 1
+                    ).padStart(2, '0')}-${now.getFullYear()}`;
+                    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(
+                      now.getMinutes()
+                    ).padStart(2, '0')}`;
+                    const verifyCode = `BNK${String(activeRow.nis || '0000').replace(/\D/g, '').slice(-6)}${selectedMonth.replace('-', '')}`;
+                    const bars = [2, 1, 3, 1, 2, 2, 1, 3, 1, 1, 2, 3, 1, 2, 1, 2, 3, 1, 1, 2, 2, 1, 3, 1];
+
+                    return (
+                      <div className="pt-3 border-t border-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-[11px] italic text-slate-600 leading-relaxed">
+                          <p>
+                            Raport Kehadiran dicetak pada tanggal {ddmmyyyy} pukul {hhmm} WIB oleh{' '}
+                            {profile?.full_name || 'IT / Manajemen'}
+                          </p>
+                          <p>
+                            Dokumen resmi SD Binekas Bandung • TA{' '}
+                            {activeAcademicYear?.name || '2026/2027'} Semester{' '}
+                            {activeAcademicYear?.semester || 1}
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-start sm:items-center shrink-0">
+                          <svg
+                            width="138"
+                            height="28"
+                            viewBox="0 0 138 28"
+                            aria-label={`Barcode verifikasi ${verifyCode}`}
+                            className="text-slate-900"
+                          >
+                            {(() => {
+                              let x = 2;
+                              return bars.map((w, idx) => {
+                                const width = w * 2;
+                                const isBar = idx % 2 === 0;
+                                const rect = isBar ? (
+                                  <rect key={idx} x={x} y={0} width={width} height={26} fill="currentColor" />
+                                ) : null;
+                                x += width + 1.5;
+                                return rect;
+                              });
+                            })()}
+                          </svg>
+                          <span className="text-[10px] font-mono tracking-widest text-slate-800 mt-0.5">
+                            {verifyCode}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </footer>
               </div>
             </article>
@@ -932,6 +1001,8 @@ export default function RaportModule() {
           </div>
         </div>
       )}
+
+      <DinasMonthlySummaryPanel title="Ringkasan Kehadiran Bulanan Dinas per Tahun Ajaran & Semester" />
     </div>
   );
 }

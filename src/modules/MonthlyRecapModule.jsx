@@ -16,6 +16,7 @@ import { getRecentMonthOptions, formatPhaseLabel } from '../constants/schoolConf
 import { fetchMonthlyReport } from '../services/reportService';
 import { translateSupabaseError } from '../services/errorTranslator';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
+import DinasMonthlySummaryPanel from '../components/DinasMonthlySummaryPanel';
 
 /**
  * Modul Rekapitulasi Bulanan terhubung ke view `public.v_monthly_attendance_report`.
@@ -525,6 +526,8 @@ export default function MonthlyRecapModule() {
           </div>
         )}
       </div>
+
+      <DinasMonthlySummaryPanel title="Rekap Kehadiran Bulanan Dinas (2024–2027)" />
     </div>
   );
 }
