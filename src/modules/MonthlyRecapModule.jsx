@@ -341,7 +341,7 @@ export default function MonthlyRecapModule() {
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 items-end pt-3 pb-2 border-b border-slate-100">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 pt-2 pb-3 border-b border-slate-100">
             {classChartData.map((bar) => {
               const hasData = bar.count > 0;
               const fill = !hasData
@@ -357,23 +357,31 @@ export default function MonthlyRecapModule() {
                   key={bar.id}
                   type="button"
                   onClick={() => handleClassChange(isSelected ? 'semua' : bar.id)}
-                  className={`flex flex-col items-center justify-end p-2 rounded-xl transition cursor-pointer ${
-                    isSelected ? 'bg-[#0099A8]/8 ring-1 ring-[#0099A8]/40' : 'hover:bg-[#F8FAFC]'
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#0099A8]/8 border-[#0099A8]/50 ring-1 ring-[#0099A8]/30'
+                      : 'bg-[#F8FAFC]/60 border-slate-100 hover:bg-[#F8FAFC] hover:border-slate-200'
                   }`}
                 >
-                  <span className="text-xs font-extrabold text-[#1E293B] mb-1.5 tabular-nums">
-                    {hasData ? `${bar.pct}%` : '—'}
-                  </span>
-                  <div className="w-full max-w-[52px] h-28 bg-slate-100 rounded-t-xl flex items-end p-1">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+                      <span className="text-xs font-extrabold text-[#1E293B] truncate">
+                        {bar.className}
+                      </span>
+                      <span className="text-[10px] font-medium text-slate-500 truncate">
+                        {bar.phaseLabel}
+                      </span>
+                    </div>
+                    <span className="text-xs font-extrabold text-[#1E293B] tabular-nums shrink-0">
+                      {hasData ? `${bar.pct}%` : '—'}
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 bg-slate-200/75 rounded-full overflow-hidden">
                     <div
-                      className={`w-full rounded-t-lg transition-all duration-500 ${fill}`}
-                      style={{ height: hasData ? `${Math.max(bar.pct, 10)}%` : '10%' }}
+                      className={`h-full rounded-full transition-all duration-500 ${fill}`}
+                      style={{ width: hasData ? `${Math.max(bar.pct, 4)}%` : '0%' }}
                     />
                   </div>
-                  <span className="text-xs font-extrabold text-[#1E293B] mt-2 text-center">
-                    {bar.className}
-                  </span>
-                  <span className="text-[10px] font-medium text-slate-500">{bar.phaseLabel}</span>
                 </button>
               );
             })}
