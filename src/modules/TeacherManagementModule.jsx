@@ -75,6 +75,7 @@ export default function TeacherManagementModule() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const [studentLinkSearch, setStudentLinkSearch] = useState('');
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -839,26 +840,69 @@ export default function TeacherManagementModule() {
 
               {/* Penautan Siswa jika orang_tua */}
               {formData.role === 'orang_tua' && students.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold text-[#1E293B]">Tautkan Siswa (Anak):</p>
-                  <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#F8FAFC]">
-                    {students.map((st) => {
-                      const checked = formData.student_ids.includes(st.id);
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => toggleSelection('student_ids', st.id)}
-                          className={`text-left px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                            checked
-                              ? 'bg-[#0099A8]/15 border-[#0099A8] text-[#006F7A]'
-                              : 'bg-white border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {st.full_name} ({st.classes?.name})
-                        </button>
-                      );
-                    })}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#1E293B]">
+                      Tautkan Siswa (Anak) — Terpilih: {formData.student_ids.length}
+                    </p>
+                    {studentLinkSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setStudentLinkSearch('')}
+                        className="text-[11px] font-bold text-[#006F7A] hover:underline cursor-pointer"
+                      >
+                        Reset Cari
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={studentLinkSearch}
+                      onChange={(e) => setStudentLinkSearch(e.target.value)}
+                      placeholder="Cari nama siswa, NIS, atau nama kelas..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs"
+                    />
+                  </div>
+                  <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#F8FAFC]">
+                    {(() => {
+                      const sq = studentLinkSearch.toLowerCase().trim();
+                      const filtered = sq
+                        ? students.filter(
+                            (st) =>
+                              (st.full_name || '').toLowerCase().includes(sq) ||
+                              (st.nis || '').toLowerCase().includes(sq) ||
+                              (st.classes?.name || '').toLowerCase().includes(sq)
+                          )
+                        : students;
+
+                      if (filtered.length === 0) {
+                        return (
+                          <p className="col-span-full text-center text-xs text-slate-400 py-4">
+                            Tidak ada siswa yang cocok dengan "{studentLinkSearch}".
+                          </p>
+                        );
+                      }
+
+                      return filtered.map((st) => {
+                        const checked = formData.student_ids.includes(st.id);
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => toggleSelection('student_ids', st.id)}
+                            className={`text-left px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                              checked
+                                ? 'bg-[#0099A8]/15 border-[#0099A8] text-[#006F7A]'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {st.full_name} ({st.classes?.name})
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               )}
