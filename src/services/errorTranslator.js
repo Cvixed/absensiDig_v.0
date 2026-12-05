@@ -54,12 +54,33 @@ export function translateSupabaseError(error, fallback = 'Terjadi kendala saat m
     return msg || 'Data yang diminta tidak ditemukan atau di luar jangkauan akses Anda.';
   }
 
-  // Auth messages
+  // Auth & Edge Function messages
   if (combined.includes('invalid login credentials')) {
     return 'Email atau kata sandi yang Anda masukkan salah.';
   }
   if (combined.includes('email not confirmed')) {
     return 'Akun belum terverifikasi. Hubungi Tim IT Sekolah Binekas.';
+  }
+  if (
+    combined.includes('email rate limit exceeded') ||
+    combined.includes('over_email_send_rate_limit')
+  ) {
+    return 'Batas pengiriman email verifikasi Supabase tercapai (~2–4 email/jam). Matikan "Confirm email" di Authentication → Providers → Email atau deploy Edge Function admin-create-user.';
+  }
+  if (
+    combined.includes('over_request_rate_limit') ||
+    combined.includes('too many requests')
+  ) {
+    return 'Terlalu banyak permintaan dalam waktu singkat. Silakan tunggu beberapa saat lalu coba lagi.';
+  }
+  if (
+    combined.includes('already registered') ||
+    combined.includes('already been registered')
+  ) {
+    return 'Email sekolah tersebut sudah terdaftar pada akun lain.';
+  }
+  if (combined.includes('failed to send a request to the edge function')) {
+    return 'Gagal terhubung ke Edge Function Supabase. Pastikan Edge Function terkait sudah di-deploy.';
   }
 
   return msg || fallback;
