@@ -13,7 +13,8 @@ import {
   Phone,
   AlertCircle,
   Loader2,
-  GraduationCap
+  GraduationCap,
+  Trash2
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { LOGIN_ROLE_IDS, LOGIN_ROLE_OPTIONS, getRoleConfig } from '../constants/schoolConfig';
@@ -22,7 +23,8 @@ import {
   fetchUserDirectory,
   createUserViaEdgeFunction,
   updateUserProfileAndAssignments,
-  toggleUserActiveStatus
+  toggleUserActiveStatus,
+  deleteUserAccount
 } from '../services/userManagementService';
 import { translateSupabaseError } from '../services/errorTranslator';
 
@@ -73,7 +75,15 @@ const EMPTY_FORM = {
  * dan Edge Function `admin-create-user`.
  */
 export default function TeacherManagementModule() {
-  const { currentRole, classes, students, setActiveModule, addToast, refreshMasterData } = useSchool();
+  const {
+    profile,
+    currentRole,
+    classes,
+    students,
+    setActiveModule,
+    addToast,
+    refreshMasterData
+  } = useSchool();
 
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -88,6 +98,8 @@ export default function TeacherManagementModule() {
   const [studentLinkSearch, setStudentLinkSearch] = useState('');
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadDirectory = useCallback(async () => {
     if (!currentRole.canManageUsers) return;
@@ -107,13 +119,18 @@ export default function TeacherManagementModule() {
   }, [loadDirectory]);
 
   useEffect(() => {
-    if (!isModalOpen) return undefined;
+    if (!isModalOpen && !deleteTarget) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') closeModal();
+      if (e.key !== 'Escape') return;
+      if (deleteTarget && !deleting) {
+        setDeleteTarget(null);
+      } else if (isModalOpen && !saving) {
+        closeModal();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen]);
+  }, [isModalOpen, saving, deleteTarget, deleting]);
 
   const visibleUsers = useMemo(
     () => users.filter((u) => LOGIN_ROLE_IDS.includes(u.role)),
@@ -306,6 +323,39 @@ export default function TeacherManagementModule() {
     }
   };
 
+  const openDeleteModal = (u) => {
+    if (profile?.id && u.id === profile.id) {
+      addToast(
+        'warning',
+        'Tidak Dapat Dihapus',
+        'Akun yang sedang Anda gunakan untuk login tidak dapat dihapus sendiri.'
+      );
+      return;
+    }
+    setDeleteTarget(u);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    const target = deleteTarget;
+    try {
+      await deleteUserAccount(target.id);
+      setUsers((prev) => prev.filter((x) => x.id !== target.id));
+      setDeleteTarget(null);
+      await refreshMasterData();
+      addToast(
+        'info',
+        'Akun Pengguna Dihapus',
+        `${target.full_name} (${target.email}) telah dihapus dari daftar akun sekolah.`
+      );
+    } catch (err) {
+      addToast('error', 'Gagal Menghapus Akun', translateSupabaseError(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   if (!currentRole?.canManageUsers) {
     return (
       <section className="max-w-xl mx-auto py-8">
@@ -471,6 +521,7 @@ export default function TeacherManagementModule() {
               <tbody className="divide-y divide-slate-100">
                 {filteredUsers.map((u) => {
                   const roleMeta = getRoleConfig(u.role);
+                  const isSelf = Boolean(profile?.id && u.id === profile.id);
                   return (
                     <tr key={u.id} className="hover:bg-[#F8FAFC]">
                       <td className="py-3.5 px-4">
@@ -569,6 +620,24 @@ export default function TeacherManagementModule() {
                                 <span>Aktifkan</span>
                               </>
                             )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSelf}
+                            onClick={() => openDeleteModal(u)}
+                            title={
+                              isSelf
+                                ? 'Akun yang sedang digunakan login tidak dapat dihapus'
+                                : `Hapus akun ${u.full_name}`
+                            }
+                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold ${
+                              isSelf
+                                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
+                                : 'border-[#E31E24]/30 bg-[#E31E24]/8 hover:bg-[#E31E24]/15 text-[#B91C1C] cursor-pointer'
+                            }`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Hapus</span>
                           </button>
                         </div>
                       </td>
@@ -983,6 +1052,74 @@ export default function TeacherManagementModule() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Akun */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="user-delete-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#E31E24]/12 text-[#B91C1C] flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 id="user-delete-title" className="font-display font-extrabold text-base text-[#1E293B]">
+                  Hapus Akun Pengguna?
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tindakan ini menghapus profil dan akses masuk akun secara permanen.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-1 text-xs">
+              <p className="font-bold text-[#1E293B] text-sm">{deleteTarget.full_name}</p>
+              <p className="text-slate-600">{deleteTarget.email}</p>
+              <p className="text-slate-500">
+                Peran: <span className="font-bold">{getRoleConfig(deleteTarget.role).label}</span>
+              </p>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Penugasan kelas wali kelas maupun tautan orang tua–siswa milik akun ini akan ikut dilepas,
+              sedangkan riwayat absensi siswa tetap aman tersimpan.
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+              >
+                {deleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>Hapus Akun</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

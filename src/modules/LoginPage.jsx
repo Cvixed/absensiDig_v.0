@@ -11,12 +11,26 @@ import {
   AlertTriangle,
   Info,
   Sun,
-  Moon
+  Moon,
+  ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { LOGIN_ROLE_CARDS, getRoleConfig } from '../constants/schoolConfig';
 import BinekasLogo from '../components/BinekasLogo';
+
+// Akun demo sementara untuk semua 5 peran (hanya di halaman login)
+const DEMO_ACCOUNTS_BY_ROLE = {
+  orang_tua: { email: 'ortu.rafli@binekas.sch.id', password: 'Binekas2026!' },
+  tim_kelas: { email: 'wali.5binangkit@binekas.sch.id', password: 'Binekas2026!' },
+  uks: { email: 'uks@binekas.sch.id', password: 'Binekas2026!' },
+  admin_it: { email: 'admin.it@binekas.sch.id', password: 'Binekas2026!' },
+  manajemen: { email: 'manajemen@binekas.sch.id', password: 'Binekas2026!' }
+};
+
+const DEMO_EMAIL_SET = new Set(
+  Object.values(DEMO_ACCOUNTS_BY_ROLE).map((acc) => acc.email.toLowerCase())
+);
 
 /**
  * Halaman Login Portal Kehadiran Sekolah Binekas berbasis Supabase Auth.
@@ -28,18 +42,19 @@ export default function LoginPage({ onNotify }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingMode, setSubmittingMode] = useState('');
   const [showRoleDrawer, setShowRoleDrawer] = useState(true);
   const [selectedRoleId, setSelectedRoleId] = useState('');
   const [showForgotHelp, setShowForgotHelp] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitting = Boolean(submittingMode);
+
+  const executeSignIn = async ({ loginEmail, loginPassword, expectedRole, mode }) => {
     if (!isConfigured || submitting) return;
 
-    setSubmitting(true);
-    const res = await signIn({ email, password, expectedRole: selectedRoleId });
-    setSubmitting(false);
+    setSubmittingMode(mode);
+    const res = await signIn({ email: loginEmail, password: loginPassword, expectedRole });
+    setSubmittingMode('');
 
     if (res.ok && res.profile) {
       const roleCfg = getRoleConfig(res.profile.role);
@@ -51,8 +66,52 @@ export default function LoginPage({ onNotify }) {
     }
   };
 
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await executeSignIn({
+      loginEmail: email,
+      loginPassword: password,
+      expectedRole: selectedRoleId,
+      mode: 'manual'
+    });
+  };
+
+  const handleQuickDemoLogin = async () => {
+    if (!isConfigured || submitting) return;
+    const targetRoleId = selectedRoleId && DEMO_ACCOUNTS_BY_ROLE[selectedRoleId]
+      ? selectedRoleId
+      : 'admin_it';
+    const demoAccount = DEMO_ACCOUNTS_BY_ROLE[targetRoleId];
+
+    setEmail(demoAccount.email);
+    setPassword(demoAccount.password);
+    setSelectedRoleId(targetRoleId);
+    if (authError) setAuthError('');
+    await executeSignIn({
+      loginEmail: demoAccount.email,
+      loginPassword: demoAccount.password,
+      expectedRole: targetRoleId,
+      mode: 'demo'
+    });
+  };
+
   const handleSelectRole = (roleCard) => {
-    setSelectedRoleId((prev) => (prev === roleCard.roleId ? '' : roleCard.roleId));
+    const nextRoleId = selectedRoleId === roleCard.roleId ? '' : roleCard.roleId;
+    setSelectedRoleId(nextRoleId);
+
+    const trimmedEmail = email.trim().toLowerCase();
+    const canAutoFillDemo = !trimmedEmail || DEMO_EMAIL_SET.has(trimmedEmail);
+
+    if (canAutoFillDemo) {
+      if (nextRoleId && DEMO_ACCOUNTS_BY_ROLE[nextRoleId]) {
+        setEmail(DEMO_ACCOUNTS_BY_ROLE[nextRoleId].email);
+        setPassword(DEMO_ACCOUNTS_BY_ROLE[nextRoleId].password);
+      } else {
+        setEmail('');
+        setPassword('');
+      }
+    }
+
     if (authError) setAuthError('');
   };
 
@@ -235,7 +294,7 @@ export default function LoginPage({ onNotify }) {
                 disabled={!isConfigured || submitting}
                 className="w-full py-3.5 px-5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] disabled:bg-slate-300 disabled:cursor-not-allowed active:scale-[0.99] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] focus-visible:ring-offset-2"
               >
-                {submitting ? (
+                {submittingMode === 'manual' ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     <span>Memverifikasi Akun...</span>
@@ -244,6 +303,25 @@ export default function LoginPage({ onNotify }) {
                   <>
                     <LogIn className="w-4 h-4" aria-hidden="true" />
                     <span>Masuk Sekarang</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleQuickDemoLogin}
+                disabled={!isConfigured || submitting}
+                className="w-full py-2.5 px-4 rounded-xl border border-[#0099A8]/35 bg-[#0099A8]/[0.07] hover:bg-[#0099A8]/[0.13] disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99] text-[#006F7A] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+              >
+                {submittingMode === 'demo' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>Masuk Sekarang...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Gunakan Akun Demo Dulu</span>
                   </>
                 )}
               </button>

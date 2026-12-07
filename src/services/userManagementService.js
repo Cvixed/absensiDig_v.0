@@ -329,3 +329,117 @@ export async function toggleUserActiveStatus(profileId, nextIsActive) {
   }
   return data;
 }
+
+/**
+ * Menghapus akun pengguna secara permanen oleh `admin_it`.
+ * Urutan prioritas:
+ * 1. Edge Function `admin-delete-user` (hapus `auth.users` + cascade `profiles` & relasi).
+ * 2. RPC `admin_delete_user` (migrasi 0009, hapus `auth.users` + cascade `profiles`).
+ * 3. Fallback RLS `public.profiles` DELETE (tetap memblokir login via `AuthContext` dan cascade relasi).
+ */
+export async function deleteUserAccount(profileId) {
+  const supabase = requireSupabase();
+  if (!profileId) {
+    throw new Error('ID akun pengguna tidak valid.');
+  }
+
+  const {
+    data: { user: currentAuthUser }
+  } = await supabase.auth.getUser();
+
+  if (currentAuthUser?.id && currentAuthUser.id === profileId) {
+    throw new Error('Akun yang sedang Anda gunakan untuk login tidak dapat dihapus sendiri.');
+  }
+
+  // 1. Coba Edge Function `admin-delete-user`
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-delete-user', {
+      body: { user_id: profileId }
+    });
+
+    if (!error && data && data.ok !== false) {
+      return {
+        ok: true,
+        deletedUserId: profileId,
+        authDeleted: data.auth_deleted !== false,
+        method: 'edge_function'
+      };
+    }
+
+    if (data && data.ok === false && data.error) {
+      throw new Error(data.error);
+    }
+
+    if (error && !isEdgeFunctionUnavailable(error)) {
+      throw new Error(translateSupabaseError(error, 'Gagal menghapus akun pengguna.'));
+    }
+  } catch (invokeErr) {
+    if (!isEdgeFunctionUnavailable(invokeErr)) {
+      throw invokeErr;
+    }
+  }
+
+  // 2. Coba RPC `admin_delete_user` (migrasi 0009)
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_delete_user', {
+      p_user_id: profileId
+    });
+
+    if (!rpcErr && rpcData && rpcData.ok !== false) {
+      return {
+        ok: true,
+        deletedUserId: profileId,
+        authDeleted: Boolean(rpcData.auth_deleted),
+        method: 'rpc'
+      };
+    }
+
+    if (rpcData && rpcData.ok === false && rpcData.error) {
+      throw new Error(rpcData.error);
+    }
+
+    if (rpcErr) {
+      const rpcMsg = String(rpcErr.message || '').toLowerCase();
+      const isMissingRpc =
+        rpcErr.code === '42883' ||
+        rpcErr.code === 'PGRST202' ||
+        rpcMsg.includes('could not find the function') ||
+        rpcMsg.includes('does not exist');
+      if (!isMissingRpc) {
+        throw new Error(translateSupabaseError(rpcErr, 'Gagal menghapus akun pengguna.'));
+      }
+    }
+  } catch (rpcException) {
+    const exMsg = String(rpcException?.message || '').toLowerCase();
+    const isMissingRpc =
+      rpcException?.code === '42883' ||
+      rpcException?.code === 'PGRST202' ||
+      exMsg.includes('could not find the function') ||
+      exMsg.includes('does not exist');
+    if (!isMissingRpc) {
+      throw rpcException;
+    }
+  }
+
+  // 3. Fallback hapus langsung dari `public.profiles` (mengandalkan policy `profiles_admin_it_all`)
+  const { data: deletedRows, error: profileDelErr } = await supabase
+    .from('profiles')
+    .delete()
+    .eq('id', profileId)
+    .select('id');
+
+  if (profileDelErr) {
+    throw new Error(translateSupabaseError(profileDelErr, 'Gagal menghapus akun pengguna.'));
+  }
+
+  if (!Array.isArray(deletedRows) || deletedRows.length === 0) {
+    throw new Error('Akun pengguna tidak ditemukan atau Anda tidak memiliki hak akses menghapusnya.');
+  }
+
+  return {
+    ok: true,
+    deletedUserId: profileId,
+    authDeleted: false,
+    method: 'profile_only'
+  };
+}
