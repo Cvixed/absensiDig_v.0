@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   supabase,
   isSupabaseConfigured,
@@ -16,6 +16,8 @@ export function AuthProvider({ children }) {
   const [linkedChildren, setLinkedChildren] = useState([]);
   const [authLoading, setAuthLoading] = useState(() => isSupabaseConfigured);
   const [authError, setAuthError] = useState('');
+  const signingInRef = useRef(false);
+  const lastLoadErrorRef = useRef('');
 
   const loadUserProfile = useCallback(async (currentSession) => {
     if (!supabase || !currentSession?.user) {
@@ -23,6 +25,7 @@ export function AuthProvider({ children }) {
       setAssignedClasses([]);
       setLinkedChildren([]);
       setAuthLoading(false);
+      lastLoadErrorRef.current = '';
       return null;
     }
 
@@ -35,18 +38,22 @@ export function AuthProvider({ children }) {
         .single();
 
       if (profileErr || !profileRow) {
+        await supabase.auth.signOut();
+        setSession(null);
         throw new Error(
           translateSupabaseError(profileErr, 'Profil pengguna tidak ditemukan di database.')
         );
       }
 
       if (!profileRow.is_active) {
+        const inactiveMsg = 'Akun Anda saat ini nonaktif. Hubungi Tim IT Sekolah Binekas.';
         await supabase.auth.signOut();
         setSession(null);
         setProfile(null);
         setAssignedClasses([]);
         setLinkedChildren([]);
-        setAuthError('Akun Anda saat ini nonaktif. Hubungi Tim IT Sekolah Binekas.');
+        lastLoadErrorRef.current = inactiveMsg;
+        setAuthError(inactiveMsg);
         return null;
       }
 
@@ -91,13 +98,16 @@ export function AuthProvider({ children }) {
       setProfile(profileRow);
       setAssignedClasses(nextAssignedClasses);
       setLinkedChildren(nextLinkedChildren);
+      lastLoadErrorRef.current = '';
       setAuthError('');
       return profileRow;
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memuat profil akun.';
       setProfile(null);
       setAssignedClasses([]);
       setLinkedChildren([]);
-      setAuthError(err instanceof Error ? err.message : 'Gagal memuat profil akun.');
+      lastLoadErrorRef.current = msg;
+      setAuthError(msg);
       return null;
     } finally {
       setAuthLoading(false);
@@ -148,8 +158,16 @@ export function AuthProvider({ children }) {
         return;
       }
 
+      if (event === 'SIGNED_IN' && signingInRef.current) {
+        return;
+      }
+
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        loadUserProfile(nextSession);
+        setTimeout(() => {
+          if (mounted) {
+            loadUserProfile(nextSession);
+          }
+        }, 0);
       }
     });
 
@@ -160,7 +178,7 @@ export function AuthProvider({ children }) {
   }, [loadUserProfile]);
 
   const signIn = useCallback(
-    async ({ email, password }) => {
+    async ({ email, password, expectedRole = '' }) => {
       if (!supabase) {
         const msg = 'Konfigurasi Supabase (.env) belum diisi.';
         setAuthError(msg);
@@ -169,29 +187,48 @@ export function AuthProvider({ children }) {
 
       const cleanEmail = String(email || '').trim().toLowerCase();
       if (!cleanEmail || !password) {
-        const msg = 'Masukkan email sekolah dan kata sandi Anda.';
+        const msg = 'Masukkan email dan kata sandi Anda.';
         setAuthError(msg);
         return { ok: false, error: msg };
       }
 
       setAuthError('');
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password
-      });
+      lastLoadErrorRef.current = '';
+      signingInRef.current = true;
+      try {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password
+        });
 
-      if (error) {
-        const friendly = translateSupabaseError(error, 'Email atau kata sandi tidak sesuai.');
-        setAuthError(friendly);
-        return { ok: false, error: friendly };
+        if (error) {
+          const friendly = translateSupabaseError(error, 'Email atau kata sandi tidak sesuai.');
+          setAuthError(friendly);
+          return { ok: false, error: friendly };
+        }
+
+        const loadedProfile = await loadUserProfile(data.session);
+        if (!loadedProfile) {
+          return { ok: false, error: lastLoadErrorRef.current || 'Gagal memuat profil akun.' };
+        }
+
+        if (expectedRole && loadedProfile.role !== expectedRole) {
+          const expectedLabel = getRoleConfig(expectedRole).label;
+          const actualLabel = getRoleConfig(loadedProfile.role).label;
+          const mismatchMsg = `Peran tidak sesuai: Akun Anda terdaftar sebagai ${actualLabel}, tidak dapat masuk sebagai ${expectedLabel}. Pilih peran ${actualLabel} untuk melanjutkan.`;
+          await supabase.auth.signOut();
+          setSession(null);
+          setProfile(null);
+          setAssignedClasses([]);
+          setLinkedChildren([]);
+          setAuthError(mismatchMsg);
+          return { ok: false, error: mismatchMsg };
+        }
+
+        return { ok: true, session: data.session, profile: loadedProfile };
+      } finally {
+        signingInRef.current = false;
       }
-
-      const loadedProfile = await loadUserProfile(data.session);
-      if (!loadedProfile) {
-        return { ok: false, error: 'Gagal memuat profil akun.' };
-      }
-
-      return { ok: true, session: data.session, profile: loadedProfile };
     },
     [loadUserProfile]
   );

@@ -61,6 +61,16 @@ export default function ToastStack({ toasts = [], onDismiss }) {
               {t.message && (
                 <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{t.message}</p>
               )}
+              {t.action?.href && (
+                <a
+                  href={t.action.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 mt-1.5 px-2.5 py-1 rounded-lg bg-[#0099A8] hover:bg-[#007E8B] text-white text-[11px] font-bold transition"
+                >
+                  {t.action.label || 'Buka Tautan'}
+                </a>
+              )}
             </div>
 
             <button

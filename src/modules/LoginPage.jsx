@@ -9,10 +9,13 @@ import {
   Sparkles,
   Loader2,
   AlertTriangle,
-  Info
+  Info,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { PILOT_ACCOUNTS, getRoleConfig } from '../constants/schoolConfig';
+import { useTheme } from '../context/ThemeContext';
+import { LOGIN_ROLE_CARDS, getRoleConfig } from '../constants/schoolConfig';
 import BinekasLogo from '../components/BinekasLogo';
 
 /**
@@ -20,13 +23,14 @@ import BinekasLogo from '../components/BinekasLogo';
  */
 export default function LoginPage({ onNotify }) {
   const { signIn, isConfigured, configError, authError, setAuthError } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [showPilotDrawer, setShowPilotDrawer] = useState(true);
-  const [selectedRoleEmail, setSelectedRoleEmail] = useState('');
+  const [showRoleDrawer, setShowRoleDrawer] = useState(true);
+  const [selectedRoleId, setSelectedRoleId] = useState('');
   const [showForgotHelp, setShowForgotHelp] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -34,7 +38,7 @@ export default function LoginPage({ onNotify }) {
     if (!isConfigured || submitting) return;
 
     setSubmitting(true);
-    const res = await signIn({ email, password });
+    const res = await signIn({ email, password, expectedRole: selectedRoleId });
     setSubmitting(false);
 
     if (res.ok && res.profile) {
@@ -47,11 +51,9 @@ export default function LoginPage({ onNotify }) {
     }
   };
 
-  const handleSelectRolePreset = (rolePreset) => {
-    setEmail(rolePreset.email);
-    setPassword('Binekas2026!');
-    setSelectedRoleEmail(rolePreset.email);
-    setAuthError('');
+  const handleSelectRole = (roleCard) => {
+    setSelectedRoleId((prev) => (prev === roleCard.roleId ? '' : roleCard.roleId));
+    if (authError) setAuthError('');
   };
 
   return (
@@ -71,9 +73,25 @@ export default function LoginPage({ onNotify }) {
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
           <BinekasLogo size="lg" showTagline />
 
-          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-600 self-start sm:self-auto shrink-0 whitespace-nowrap">
-            <BookOpen className="w-4 h-4 text-[#0099A8] shrink-0" aria-hidden="true" />
-            <span>Portal Kehadiran SD • TA 2026/2027</span>
+          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-600 whitespace-nowrap">
+              <BookOpen className="w-4 h-4 text-[#0099A8] shrink-0" aria-hidden="true" />
+              <span>Portal Kehadiran SD • TA 2026/2027</span>
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-pressed={isDark}
+              aria-label={isDark ? 'Ubah ke mode terang' : 'Ubah ke mode gelap'}
+              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+              className="p-2 rounded-full bg-white border border-slate-200 text-slate-600 dark:text-amber-300 hover:bg-slate-100 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Moon className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </header>
 
@@ -113,8 +131,8 @@ export default function LoginPage({ onNotify }) {
                 Masuk ke Portal Kehadiran
               </h1>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Gunakan akun Email Sekolah dan kata sandi Anda. Hak akses modul dan kelas akan
-                menyesuaikan peran akun secara otomatis.
+                Gunakan Email dan kata sandi Anda. Hak akses modul dan kelas akan menyesuaikan
+                peran akun secara otomatis.
               </p>
             </div>
 
@@ -125,7 +143,7 @@ export default function LoginPage({ onNotify }) {
                   htmlFor="login-email"
                   className="block text-xs sm:text-sm font-bold text-slate-700 mb-1.5"
                 >
-                  Email Sekolah
+                  Email
                 </label>
                 <input
                   id="login-email"
@@ -136,7 +154,7 @@ export default function LoginPage({ onNotify }) {
                     setEmail(e.target.value);
                     if (authError) setAuthError('');
                   }}
-                  placeholder="nama@binekas.sch.id"
+                  placeholder="nama@email.com"
                   autoComplete="username"
                   className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] focus-visible:border-[#0099A8]"
                 />
@@ -235,8 +253,8 @@ export default function LoginPage({ onNotify }) {
             <div className="pt-4 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setShowPilotDrawer((v) => !v)}
-                aria-expanded={showPilotDrawer}
+                onClick={() => setShowRoleDrawer((v) => !v)}
+                aria-expanded={showRoleDrawer}
                 className="w-full min-h-[42px] flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
               >
                 <span className="inline-flex items-center gap-2">
@@ -245,29 +263,29 @@ export default function LoginPage({ onNotify }) {
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-slate-400 transition-transform ${
-                    showPilotDrawer ? 'rotate-180 text-[#0099A8]' : ''
+                    showRoleDrawer ? 'rotate-180 text-[#0099A8]' : ''
                   }`}
                   aria-hidden="true"
                 />
               </button>
 
-              {showPilotDrawer && (
+              {showRoleDrawer && (
                 <div className="mt-3 space-y-2.5">
-                  <p className="text-[11px] text-slate-500 px-1">
-                    Pilih salah satu peran di bawah untuk mengisi email dan kata sandi langsung ke
-                    kolom input (sementara), lalu tekan <strong>Masuk Sekarang</strong>.
+                  <p className="text-[11px] text-slate-500 px-1 leading-relaxed">
+                    Pilih peran sesuai akun yang terdaftar di Manajemen Akun (opsional). Jika peran
+                    dipilih, akun hanya dapat masuk apabila sesuai dengan perannya.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {PILOT_ACCOUNTS.map((rolePreset) => {
-                      const roleCfg = getRoleConfig(rolePreset.roleId);
-                      const isSelected = selectedRoleEmail === rolePreset.email && email === rolePreset.email;
+                    {LOGIN_ROLE_CARDS.map((roleCard) => {
+                      const roleCfg = getRoleConfig(roleCard.roleId);
+                      const isSelected = selectedRoleId === roleCard.roleId;
                       return (
                         <button
-                          key={rolePreset.email}
+                          key={roleCard.roleId}
                           type="button"
                           disabled={!isConfigured || submitting}
                           aria-pressed={isSelected}
-                          onClick={() => handleSelectRolePreset(rolePreset)}
+                          onClick={() => handleSelectRole(roleCard)}
                           className={`text-left min-h-[60px] p-3.5 rounded-xl border transition active:scale-[0.99] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
                             isSelected
                               ? 'border-[#0099A8] bg-[#0099A8]/[0.07] ring-1 ring-[#0099A8]'
@@ -276,7 +294,7 @@ export default function LoginPage({ onNotify }) {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs sm:text-sm font-extrabold text-[#1E293B] truncate">
-                              {rolePreset.label}
+                              {roleCard.label}
                             </span>
                             <span
                               className={`w-2.5 h-2.5 rounded-full shrink-0 ${roleCfg.dotClass}`}
@@ -284,7 +302,7 @@ export default function LoginPage({ onNotify }) {
                             />
                           </div>
                           <p className="text-[11px] font-medium text-slate-600 mt-1 truncate">
-                            {rolePreset.note}
+                            {roleCard.note}
                           </p>
                         </button>
                       );

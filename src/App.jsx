@@ -1,5 +1,6 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
+import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import ToastStack from './components/ToastStack';
@@ -14,6 +15,7 @@ import AuditLogModule from './modules/AuditLogModule';
 import TeacherManagementModule from './modules/TeacherManagementModule';
 import ScheduleSettingsModule from './modules/ScheduleSettingsModule';
 import ParentPortalModule from './modules/ParentPortalModule';
+import AcademicCalendarModule from './modules/AcademicCalendarModule';
 
 function AuthenticatedApp() {
   const { profile, authLoading } = useAuth();
@@ -38,6 +40,10 @@ function AuthenticatedApp() {
   }
 
   const renderActiveModule = () => {
+    if (activeModule === 'academic_calendar') {
+      return <AcademicCalendarModule />;
+    }
+
     if (currentRole.isParentPortal) {
       return activeModule === 'rapor_report' ? <RaportModule /> : <ParentPortalModule />;
     }
@@ -97,10 +103,12 @@ function AuthenticatedApp() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <SchoolProvider>
-        <AuthenticatedApp />
-      </SchoolProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <SchoolProvider>
+          <AuthenticatedApp />
+        </SchoolProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

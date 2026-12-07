@@ -142,23 +142,44 @@ Deno.serve(async (req: Request) => {
       }
 
       // Cari nomor telepon/parent otomatis bila tidak dikirim eksplisit
-      let resolvedPhone = recipient_phone;
+      const normalizePhone = (raw: string | null | undefined) => {
+        if (!raw) return null;
+        const digits = String(raw).replace(/\D/g, '');
+        if (digits.length < 8) return null;
+        if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+        if (digits.startsWith('8')) return `62${digits}`;
+        return digits;
+      };
+
+      let resolvedPhone = normalizePhone(recipient_phone);
       let resolvedParentId = parent_id;
 
       if (!resolvedPhone || !resolvedParentId) {
-        const { data: parentLink } = await adminClient
+        const { data: parentLinks } = await adminClient
           .from('student_parents')
-          .select('parent_id, profiles:parent_id(phone)')
+          .select('parent_id, is_primary_contact, receive_whatsapp, profiles:parent_id(phone)')
           .eq('student_id', student_id)
-          .eq('receive_whatsapp', true)
-          .order('is_primary_contact', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+          .order('is_primary_contact', { ascending: false });
 
-        if (parentLink) {
-          resolvedParentId = resolvedParentId || parentLink.parent_id;
-          const parentProfile = parentLink.profiles as { phone?: string } | null;
-          resolvedPhone = resolvedPhone || parentProfile?.phone || null;
+        const links = Array.isArray(parentLinks) ? parentLinks : [];
+        const withPhone = links
+          .map((l) => ({
+            link: l,
+            phone: normalizePhone((l.profiles as { phone?: string } | null)?.phone)
+          }))
+          .filter((item) => Boolean(item.phone));
+
+        const preferred =
+          withPhone.find((item) => item.link.receive_whatsapp !== false && item.link.is_primary_contact) ||
+          withPhone.find((item) => item.link.receive_whatsapp !== false) ||
+          withPhone[0] ||
+          null;
+
+        if (preferred) {
+          resolvedParentId = resolvedParentId || preferred.link.parent_id;
+          resolvedPhone = resolvedPhone || preferred.phone;
+        } else if (!resolvedParentId && links[0]?.parent_id) {
+          resolvedParentId = links[0].parent_id;
         }
 
         if (!resolvedPhone) {
@@ -167,7 +188,7 @@ Deno.serve(async (req: Request) => {
             .select('emergency_contact_phone')
             .eq('id', student_id)
             .single();
-          resolvedPhone = studentFallback?.emergency_contact_phone || null;
+          resolvedPhone = normalizePhone(studentFallback?.emergency_contact_phone);
         }
       }
 

@@ -12,7 +12,10 @@ import {
   importMasterStudents,
   createSingleStudent,
   promoteStudentsToClass,
-  bulkUpdateClassSchedules
+  bulkUpdateClassSchedules,
+  createCalendarEvent,
+  updateCalendarEvent,
+  deleteCalendarEvent
 } from '../services/masterDataService';
 import {
   fetchDailyAttendance,
@@ -55,12 +58,16 @@ export function SchoolProvider({ children }) {
   const [dataVersion, setDataVersion] = useState(0);
   const [toasts, setToasts] = useState([]);
 
-  const addToast = useCallback((type, title, message = '') => {
+  const addToast = useCallback((type, title, message = '', options = {}) => {
     const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-2), { id, type, title, message }]);
+    const duration = options?.duration || (options?.action ? 8000 : 4500);
+    setToasts((prev) => [
+      ...prev.slice(-2),
+      { id, type, title, message, action: options?.action || null }
+    ]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
+    }, duration);
   }, []);
 
   const dismissToast = useCallback((id) => {
@@ -76,6 +83,14 @@ export function SchoolProvider({ children }) {
     if (!profile?.role) return;
     setActiveModule(roleConfig.defaultModule || 'absensi_harian');
   }, [profile?.id, profile?.role, roleConfig.defaultModule]);
+
+  // Reset filter tahun ajaran ketika user berganti / keluar
+  useEffect(() => {
+    if (!profile?.id) {
+      setSelectedAcademicYearId('');
+      setAcademicYears([]);
+    }
+  }, [profile?.id]);
 
   // Memuat master data (Tahun Ajaran, Kelas, Siswa, Kalender)
   const refreshMasterData = useCallback(async () => {
@@ -133,7 +148,7 @@ export function SchoolProvider({ children }) {
       const start = nextAy.start_date;
       const end = nextAy.end_date;
       if (start && end) {
-        const today = getTodayIsoJakarta();
+        const today = getTodayJakartaIso();
         if (today >= start && today <= end) {
           setSelectedDate(today);
         } else if (today > end) {
@@ -500,19 +515,41 @@ export function SchoolProvider({ children }) {
     [bumpDataVersion, addToast]
   );
 
-  // Aksi: Kirim notifikasi WhatsApp / Portal via Edge Function
+  // Aksi: Kirim notifikasi WhatsApp / Portal via Edge Function atau fallback WhatsApp Web
   const handleSendParentNotification = useCallback(
     async (payload) => {
       try {
         const res = await sendParentNotification(payload);
         bumpDataVersion();
+
+        let popupBlocked = false;
+        if (res?.whatsapp_url && res?.mode !== 'gateway' && typeof window !== 'undefined') {
+          const opened = window.open(res.whatsapp_url, '_blank');
+          if (opened) {
+            opened.opener = null;
+          } else {
+            popupBlocked = true;
+          }
+        }
+
+        const phoneInfo = res?.recipient_phone ? ` ke ${res.recipient_phone}` : '';
         const modeText =
           res?.mode === 'gateway'
-            ? 'terkirim melalui WhatsApp Gateway'
+            ? `terkirim melalui WhatsApp Gateway${phoneInfo}`
+            : res?.mode === 'whatsapp_web'
+            ? popupBlocked
+              ? `tercatat${phoneInfo}. Klik tombol "Buka WhatsApp" untuk membuka WhatsApp`
+              : `siap dikirim lewat WhatsApp${phoneInfo} dan tercatat di portal orang tua`
             : res?.mode === 'dry_run'
-            ? 'tercatat pada antrean & simulasi pengiriman WhatsApp'
+            ? `tercatat pada antrean & WhatsApp${phoneInfo}`
             : 'tercatat di portal orang tua';
-        addToast('success', 'Notifikasi Orang Tua Diproses', `Notifikasi ${modeText}.`);
+
+        addToast('success', 'Notifikasi Orang Tua Diproses', `Notifikasi ${modeText}.`, {
+          action:
+            res?.whatsapp_url && res?.mode !== 'gateway'
+              ? { label: 'Buka WhatsApp', href: res.whatsapp_url }
+              : null
+        });
         return { ok: true, data: res };
       } catch (err) {
         const msg = translateSupabaseError(err);
@@ -546,6 +583,79 @@ export function SchoolProvider({ children }) {
       }
     },
     [addToast]
+  );
+
+  const handleCreateCalendarEvent = useCallback(
+    async (payload) => {
+      if (!roleConfig.canManageCalendar) {
+        const msg = 'Hanya peran IT / Manajemen yang berwenang membuat acara kalender akademik.';
+        addToast('error', 'Akses Ditolak', msg);
+        return { ok: false, error: msg };
+      }
+      try {
+        const created = await createCalendarEvent({
+          ...payload,
+          academicYearId: payload?.academicYearId || activeAcademicYear?.id
+        });
+        await refreshMasterData();
+        bumpDataVersion();
+        addToast('success', 'Acara Ditambahkan', `${created.title} berhasil disimpan ke kalender.`);
+        return { ok: true, data: created };
+      } catch (err) {
+        const msg = translateSupabaseError(err, 'Gagal menambahkan acara kalender.');
+        addToast('error', 'Gagal Menyimpan Acara', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [roleConfig.canManageCalendar, activeAcademicYear?.id, refreshMasterData, bumpDataVersion, addToast]
+  );
+
+  const handleUpdateCalendarEvent = useCallback(
+    async (eventId, payload) => {
+      if (!roleConfig.canManageCalendar) {
+        const msg = 'Hanya peran IT / Manajemen yang berwenang mengubah acara kalender akademik.';
+        addToast('error', 'Akses Ditolak', msg);
+        return { ok: false, error: msg };
+      }
+      try {
+        const updated = await updateCalendarEvent(eventId, payload);
+        await refreshMasterData();
+        bumpDataVersion();
+        addToast('success', 'Acara Diperbarui', `${updated.title} berhasil diperbarui.`);
+        return { ok: true, data: updated };
+      } catch (err) {
+        const msg = translateSupabaseError(err, 'Gagal memperbarui acara kalender.');
+        addToast('error', 'Gagal Memperbarui Acara', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [roleConfig.canManageCalendar, refreshMasterData, bumpDataVersion, addToast]
+  );
+
+  const handleDeleteCalendarEvent = useCallback(
+    async (eventId, title = '') => {
+      if (!roleConfig.canManageCalendar) {
+        const msg = 'Hanya peran IT / Manajemen yang berwenang menghapus acara kalender akademik.';
+        addToast('error', 'Akses Ditolak', msg);
+        return { ok: false, error: msg };
+      }
+      try {
+        await deleteCalendarEvent(eventId);
+        await refreshMasterData();
+        bumpDataVersion();
+        addToast(
+          'info',
+          'Acara Dihapus',
+          title ? `${title} dihapus dari kalender akademik.` : 'Acara dihapus dari kalender akademik.'
+        );
+        return { ok: true };
+      } catch (err) {
+        const msg = translateSupabaseError(err, 'Gagal menghapus acara kalender.');
+        addToast('error', 'Gagal Menghapus Acara', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [roleConfig.canManageCalendar, refreshMasterData, bumpDataVersion, addToast]
   );
 
   const handleLogout = useCallback(async () => {
@@ -586,6 +696,9 @@ export function SchoolProvider({ children }) {
     handleCreateStudent,
     handlePromoteStudents,
     handleCreateAcademicYear,
+    handleCreateCalendarEvent,
+    handleUpdateCalendarEvent,
+    handleDeleteCalendarEvent,
     handleUpdateUksRecord,
     handleSendParentNotification,
     handleLogout,

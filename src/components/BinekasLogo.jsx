@@ -20,7 +20,7 @@ export default function BinekasLogo({
         <img
           src={binekasLogoUrl}
           alt="Sekolah Binekas"
-          className="h-8 w-auto max-w-[56px] object-contain select-none"
+          className="h-8 w-auto max-w-[56px] object-contain select-none dark:bg-white/95 dark:rounded-lg dark:px-1 dark:py-0.5"
           draggable={false}
         />
       </div>
@@ -46,12 +46,12 @@ export default function BinekasLogo({
       <img
         src={binekasLogoUrl}
         alt="Logo Sekolah Binekas"
-        className={`${heightClass} w-auto object-contain shrink-0 select-none mix-blend-multiply`}
+        className={`${heightClass} w-auto object-contain shrink-0 select-none mix-blend-multiply dark:mix-blend-normal dark:bg-white/95 dark:rounded-xl dark:px-2 dark:py-0.5`}
         draggable={false}
       />
       {showTagline && (
-        <div className="min-w-0 hidden sm:flex flex-col justify-center leading-snug border-l border-slate-200/90 pl-2.5 py-0.5">
-          <span className={`font-semibold text-slate-600 ${taglineClass}`}>
+        <div className="min-w-0 hidden sm:flex flex-col justify-center leading-snug border-l border-slate-200/90 dark:border-slate-700 pl-2.5 py-0.5">
+          <span className={`font-semibold text-slate-600 dark:text-slate-300 ${taglineClass}`}>
             Your Family Learning Partner
           </span>
         </div>

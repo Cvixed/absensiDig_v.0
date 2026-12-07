@@ -18,6 +18,7 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import { formatPhaseLabel } from '../constants/schoolConfig';
 import { copyTextSafe, getInitials, getWeekStartIso, formatShortDateIndo, formatDateTimeWIB } from '../utils/formatters';
+import { resolveStudentParentContact } from '../utils/whatsapp';
 import { fetchWeeklyReport } from '../services/reportService';
 import { fetchParentNotifications } from '../services/notificationService';
 import { translateSupabaseError } from '../services/errorTranslator';
@@ -99,13 +100,10 @@ export default function WeeklyReportModule() {
     return weeklyData
       .map((row) => {
         const st = studentLookup[row.student_id];
-        const primaryParent =
-          st?.student_parents?.find((p) => p.is_primary_contact) || st?.student_parents?.[0];
-        const parentName =
-          primaryParent?.profiles?.full_name || st?.emergency_contact_name || 'Orang Tua / Wali';
-        const parentPhone =
-          primaryParent?.profiles?.phone || st?.emergency_contact_phone || '-';
-        const parentId = primaryParent?.profiles?.id || null;
+        const parentContact = resolveStudentParentContact(st);
+        const parentName = parentContact.parentName;
+        const parentPhone = parentContact.phone || '-';
+        const parentId = parentContact.parentId;
         const needsAttention =
           (row.alpa_count || 0) >= 1 || (row.sakit_count || 0) >= 2 || (row.terlambat_count || 0) >= 2;
 

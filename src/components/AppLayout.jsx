@@ -20,9 +20,13 @@ import {
   LogOut,
   Clock,
   Plus,
-  Loader2
+  Loader2,
+  Sun,
+  Moon,
+  CalendarDays
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
+import { useTheme } from '../context/ThemeContext';
 import { getInitials } from '../utils/formatters';
 import BinekasLogo from './BinekasLogo';
 import MobileBottomNav from './MobileBottomNav';
@@ -66,11 +70,15 @@ const PAGE_META = {
   },
   teachers: {
     title: 'Manajemen Akun & Guru',
-    subtitle: 'Kelola pengguna 7 peran, wali kelas, dan status keaktifan akun'
+    subtitle: 'Kelola pengguna 5 peran, wali kelas, dan status keaktifan akun'
   },
   schedule_settings: {
     title: 'Pengaturan Jam Masuk & Pulang',
     subtitle: 'Kontrol jadwal jam masuk dan pulang per kelas agar otomatis tercatat pada absensi'
+  },
+  academic_calendar: {
+    title: 'Kalender Akademik',
+    subtitle: 'Jadwal hari libur, kegiatan khusus, dan hari efektif Sekolah Binekas'
   },
   parent_portal: {
     title: 'Portal Orang Tua Siswa',
@@ -93,6 +101,7 @@ export default function AppLayout({ children }) {
     handleLogout
   } = useSchool();
 
+  const { isDark, toggleTheme } = useTheme();
   const canManageAcademicYear = ['admin_it', 'manajemen'].includes(profile?.role);
   const [addTaOpen, setAddTaOpen] = useState(false);
   const [taName, setTaName] = useState('2027/2028');
@@ -263,12 +272,16 @@ export default function AppLayout({ children }) {
     if (currentRole.isParentPortal) {
       return [
         { id: 'parent_portal', label: 'Portal Orang Tua', Icon: Home },
-        { id: 'rapor_report', label: 'Raport & Pemantauan', Icon: Award }
+        { id: 'rapor_report', label: 'Raport & Pemantauan', Icon: Award },
+        { id: 'academic_calendar', label: 'Kalender Akademik', Icon: CalendarDays }
       ];
     }
 
     if (profile?.role === 'uks') {
-      return [{ id: 'rapor_report', label: 'Kesehatan & UKS', Icon: HeartPulse }];
+      return [
+        { id: 'rapor_report', label: 'Kesehatan & UKS', Icon: HeartPulse },
+        { id: 'academic_calendar', label: 'Kalender Akademik', Icon: CalendarDays }
+      ];
     }
 
     const items = [];
@@ -287,6 +300,7 @@ export default function AppLayout({ children }) {
     if (currentRole.canManageSchedule) {
       items.push({ id: 'schedule_settings', label: 'Jam Masuk & Pulang', Icon: Clock });
     }
+    items.push({ id: 'academic_calendar', label: 'Kalender Akademik', Icon: CalendarDays });
     return items;
   }, [currentRole, profile?.role]);
 
@@ -422,56 +436,116 @@ export default function AppLayout({ children }) {
   };
 
   const renderSidebarFooter = ({ expanded, isMobile = false }) => (
-    <div className="p-3 border-t border-slate-200/80 shrink-0">
+    <div className="p-3 border-t border-slate-200/80 dark:border-slate-800 shrink-0 space-y-2.5">
       {expanded ? (
-        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="relative w-9 h-9 rounded-full bg-[#0099A8]/12 text-[#006F7A] font-bold text-xs flex items-center justify-center shrink-0">
-              {getInitials(displayName)}
+        <>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-pressed={isDark}
+            aria-label={isDark ? 'Ubah ke mode terang' : 'Ubah ke mode gelap'}
+            className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+          >
+            <span className="inline-flex items-center gap-2.5 min-w-0">
               <span
-                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${currentRole.dotClass}`}
-                aria-hidden="true"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-slate-800 truncate">{displayName}</p>
-              <p className="text-[11px] text-slate-500 truncate">{displaySub}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-semibold truncate ${currentRole.badgeClass}`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentRole.dotClass}`}
-                aria-hidden="true"
-              />
-              <span className="truncate">{currentRole.shortLabel}</span>
+                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                  isDark
+                    ? 'bg-amber-400/15 text-amber-300'
+                    : 'bg-[#0099A8]/12 text-[#006F7A]'
+                }`}
+              >
+                {isDark ? (
+                  <Sun className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-4 h-4" aria-hidden="true" />
+                )}
+              </span>
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-100 truncate">
+                {isDark ? 'Mode Gelap' : 'Mode Terang'}
+              </span>
             </span>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (isMobile) setMobileDrawerOpen(false);
-                handleLogout();
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-[#B91C1C] hover:bg-[#E31E24]/8 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex w-9 h-5 items-center rounded-full transition-colors shrink-0 ${
+                isDark ? 'bg-[#0099A8]' : 'bg-slate-300'
+              }`}
             >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Keluar</span>
-            </button>
+              <span
+                className={`inline-block w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                  isDark ? 'translate-x-4' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
+
+          <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 rounded-xl p-3 space-y-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative w-9 h-9 rounded-full bg-[#0099A8]/12 text-[#006F7A] font-bold text-xs flex items-center justify-center shrink-0">
+                {getInitials(displayName)}
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${currentRole.dotClass}`}
+                  aria-hidden="true"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-slate-800 truncate">{displayName}</p>
+                <p className="text-[11px] text-slate-500 truncate">{displaySub}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-700">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-semibold truncate ${currentRole.badgeClass}`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentRole.dotClass}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{currentRole.shortLabel}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isMobile) setMobileDrawerOpen(false);
+                  handleLogout();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-[#B91C1C] hover:bg-[#E31E24]/8 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Keluar</span>
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       ) : (
         <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-pressed={isDark}
+            aria-label={isDark ? 'Ubah ke mode terang' : 'Ubah ke mode gelap'}
+            title={isDark ? 'Mode Gelap aktif — klik untuk Mode Terang' : 'Mode Terang aktif — klik untuk Mode Gelap'}
+            className={`w-10 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+              isDark
+                ? 'bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-700'
+                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#006F7A]'
+            }`}
+          >
+            {isDark ? (
+              <Sun className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Moon className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
           <div
             className="relative w-10 h-10 rounded-full bg-[#0099A8]/12 text-[#006F7A] font-bold text-xs flex items-center justify-center"
             title={`${displayName} • ${currentRole.label}`}
           >
             {getInitials(displayName)}
             <span
-              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${currentRole.dotClass}`}
+              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${currentRole.dotClass}`}
               aria-hidden="true"
             />
           </div>
@@ -699,6 +773,20 @@ export default function AppLayout({ children }) {
                 <span className="hidden sm:inline">{currentRole.label}</span>
                 <span className="sm:hidden">{currentRole.shortLabel}</span>
               </span>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-pressed={isDark}
+                aria-label={isDark ? 'Ubah ke mode terang' : 'Ubah ke mode gelap'}
+                className="md:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-amber-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+              >
+                {isDark ? (
+                  <Sun className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
             </div>
           </div>
         </header>

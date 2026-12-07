@@ -83,7 +83,14 @@ Deno.serve(async (req: Request) => {
     const password = String(body?.password || '');
     const full_name = String(body?.full_name || '').trim();
     const role = String(body?.role || '').trim();
-    const phone = body?.phone ? String(body.phone).trim() : null;
+    const rawPhone = body?.phone ? String(body.phone).replace(/\D/g, '') : '';
+    const phone = rawPhone
+      ? rawPhone.startsWith('0')
+        ? `62${rawPhone.slice(1)}`
+        : rawPhone.startsWith('8')
+        ? `62${rawPhone}`
+        : rawPhone
+      : null;
     const nip = body?.nip ? String(body.nip).trim() : null;
     const unit = body?.unit ? String(body.unit).trim() : null;
     const is_active = body?.is_active !== false;
@@ -91,7 +98,7 @@ Deno.serve(async (req: Request) => {
     const student_ids: string[] = Array.isArray(body?.student_ids) ? body.student_ids : [];
 
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return jsonResponse(400, { ok: false, error: 'Format email sekolah tidak valid.' });
+      return jsonResponse(400, { ok: false, error: 'Format email tidak valid.' });
     }
     if (password.length < 8) {
       return jsonResponse(400, { ok: false, error: 'Kata sandi minimal 8 karakter.' });

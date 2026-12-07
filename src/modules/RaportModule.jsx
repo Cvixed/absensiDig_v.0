@@ -25,6 +25,7 @@ import {
   getUksStatusMeta
 } from '../constants/schoolConfig';
 import { formatDateIndo, formatShortDateIndo, getInitials } from '../utils/formatters';
+import { resolveStudentParentContact } from '../utils/whatsapp';
 import {
   fetchMonthlyReport,
   fetchWeeklyReport,
@@ -334,6 +335,7 @@ export default function RaportModule() {
   }, [filteredMonthlyRows, activeRow]);
 
   const activeStudentMaster = activeRow ? studentLookup[activeRow.student_id] : null;
+  const activeStudentContact = resolveStudentParentContact(activeStudentMaster);
   const activeStudentHealth = activeRow
     ? healthRows.find((h) => h.student_id === activeRow.student_id)
     : null;
@@ -708,14 +710,14 @@ export default function RaportModule() {
                       <p className="text-[11px] font-semibold uppercase text-slate-500">Orang Tua / Kontak</p>
                       <p className="font-bold text-[#1E293B] mt-0.5 inline-flex items-center gap-1.5">
                         <User className="w-3.5 h-3.5 text-[#0099A8]" aria-hidden="true" />
-                        <span>{activeStudentMaster?.emergency_contact_name || 'Wali Siswa'}</span>
+                        <span>{activeStudentContact.parentName || 'Wali Siswa'}</span>
                       </p>
                     </div>
                     <div>
                       <p className="text-[11px] font-semibold uppercase text-slate-500">Telepon Wali</p>
                       <p className="font-bold text-[#1E293B] mt-0.5 inline-flex items-center gap-1.5 tabular-nums">
                         <Phone className="w-3.5 h-3.5 text-[#0099A8]" aria-hidden="true" />
-                        <span>{activeStudentMaster?.emergency_contact_phone || '-'}</span>
+                        <span>{activeStudentContact.phone || '-'}</span>
                       </p>
                     </div>
                     <div>

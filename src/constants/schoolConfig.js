@@ -28,10 +28,11 @@ export const ROLES = [
     canSendNotifications: true,
     canViewAuditLogs: true,
     canManageUsers: true,
+    canManageCalendar: true,
     isParentPortal: false,
     defaultModule: 'teachers',
     description:
-      'Akses penuh seluruh modul aplikasi, manajemen akun pengguna 7 peran, penugasan wali kelas, serta audit log koreksi.'
+      'Akses penuh seluruh modul aplikasi, manajemen akun pengguna 5 peran, penugasan wali kelas, serta audit log koreksi.'
   },
   {
     id: 'admin_tu',
@@ -56,6 +57,7 @@ export const ROLES = [
     canSendNotifications: true,
     canViewAuditLogs: false,
     canManageUsers: false,
+    canManageCalendar: false,
     isParentPortal: false,
     defaultModule: 'absensi_harian',
     description:
@@ -84,6 +86,7 @@ export const ROLES = [
     canSendNotifications: true,
     canViewAuditLogs: false,
     canManageUsers: false,
+    canManageCalendar: false,
     isParentPortal: false,
     defaultModule: 'rekap_bulanan',
     description:
@@ -112,6 +115,7 @@ export const ROLES = [
     canSendNotifications: true,
     canViewAuditLogs: false,
     canManageUsers: false,
+    canManageCalendar: false,
     isParentPortal: false,
     defaultModule: 'absensi_harian',
     description:
@@ -140,6 +144,7 @@ export const ROLES = [
     canSendNotifications: true,
     canViewAuditLogs: false,
     canManageUsers: false,
+    canManageCalendar: false,
     isParentPortal: false,
     defaultModule: 'weekly_report',
     description:
@@ -168,6 +173,7 @@ export const ROLES = [
     canSendNotifications: false,
     canViewAuditLogs: false,
     canManageUsers: false,
+    canManageCalendar: false,
     isParentPortal: false,
     defaultModule: 'rapor_report',
     description:
@@ -210,15 +216,14 @@ export function getRoleConfig(roleId) {
 }
 
 /**
- * Daftar 5 peran cepat pada halaman login (tanpa menampilkan nama personal)
- * untuk mengisi email & kata sandi ke form login sementara.
+ * Daftar 5 peran pengguna pada halaman login.
  */
-export const PILOT_ACCOUNTS = [
-  { roleId: 'orang_tua', email: 'ortu.rafli@binekas.sch.id', label: 'Orang Tua', note: 'Portal Keluarga & Kehadiran Anak' },
-  { roleId: 'tim_kelas', email: 'wali.5binangkit@binekas.sch.id', label: 'Wali Kelas / Guru', note: 'Input Absensi & Rekap Kelas' },
-  { roleId: 'uks', email: 'uks@binekas.sch.id', label: 'UKS', note: 'Kesehatan & Tindak Lanjut UKS' },
-  { roleId: 'admin_it', email: 'admin.it@binekas.sch.id', label: 'IT / Manajemen', note: 'Pengelola Sistem, Jadwal & Akun' },
-  { roleId: 'manajemen', email: 'manajemen@binekas.sch.id', label: 'Kepala Sekolah', note: 'Pemantauan & Persetujuan Sekolah' }
+export const LOGIN_ROLE_CARDS = [
+  { roleId: 'orang_tua', label: 'Orang Tua', note: 'Portal Keluarga & Kehadiran Anak' },
+  { roleId: 'tim_kelas', label: 'Wali Kelas / Guru', note: 'Input Absensi & Rekap Kelas' },
+  { roleId: 'uks', label: 'UKS', note: 'Kesehatan & Tindak Lanjut UKS' },
+  { roleId: 'admin_it', label: 'IT / Manajemen', note: 'Pengelola Sistem, Jadwal & Akun' },
+  { roleId: 'manajemen', label: 'Kepala Sekolah', note: 'Pemantauan & Persetujuan Sekolah' }
 ];
 
 export const LOGIN_ROLE_IDS = ['orang_tua', 'tim_kelas', 'uks', 'admin_it', 'manajemen'];
@@ -396,6 +401,50 @@ export const SEMESTER_OPTIONS = [
   { id: '1', label: 'Semester 1 (Ganjil • Jul–Des)' },
   { id: '2', label: 'Semester 2 (Genap • Jan–Jun)' }
 ];
+
+/**
+ * Pemetaan ENUM public.calendar_event_type untuk Kalender Akademik.
+ */
+export const CALENDAR_EVENT_TYPES = [
+  {
+    id: 'libur_nasional',
+    label: 'Libur Nasional',
+    defaultSchoolDay: false,
+    badgeClass: 'bg-[#E31E24]/12 text-[#B91C1C] border-[#E31E24]/30'
+  },
+  {
+    id: 'cuti_bersama',
+    label: 'Cuti Bersama',
+    defaultSchoolDay: false,
+    badgeClass: 'bg-[#F37021]/15 text-[#B54708] border-[#F37021]/35'
+  },
+  {
+    id: 'libur_sekolah',
+    label: 'Libur Sekolah',
+    defaultSchoolDay: false,
+    badgeClass: 'bg-rose-50 text-[#991B1B] border-rose-200'
+  },
+  {
+    id: 'kegiatan_khusus',
+    label: 'Kegiatan Khusus',
+    defaultSchoolDay: true,
+    badgeClass: 'bg-[#0099A8]/12 text-[#006F7A] border-[#0099A8]/30'
+  },
+  {
+    id: 'ujian',
+    label: 'Ujian / Penilaian',
+    defaultSchoolDay: true,
+    badgeClass: 'bg-[#29ABE2]/15 text-[#0369A1] border-[#29ABE2]/35'
+  }
+];
+
+export const CALENDAR_EVENT_TYPE_MAP = Object.fromEntries(
+  CALENDAR_EVENT_TYPES.map((t) => [t.id, t])
+);
+
+export function getCalendarEventMeta(eventType) {
+  return CALENDAR_EVENT_TYPE_MAP[eventType] || CALENDAR_EVENT_TYPES[2];
+}
 
 /**
  * Standar semester kalender akademik Indonesia:

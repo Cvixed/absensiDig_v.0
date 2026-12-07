@@ -44,6 +44,16 @@ const OFFICIAL_CLASS_TEACHERS = {
   '6 Parigel': { homeroom: 'Pak Farhan', phone: '089652079491', team: 'Bu Annisa (087825938101)' }
 };
 
+const DEFAULT_UNIT_BY_ROLE = {
+  orang_tua: 'Orang Tua Siswa',
+  tim_kelas: 'Wali Kelas',
+  uks: 'Unit Kesehatan Sekolah (UKS)',
+  admin_it: 'IT & Pengelola Akun Sistem',
+  manajemen: 'Kepala Sekolah & Manajemen',
+  admin_tu: 'Tata Usaha & Operator',
+  keuangan: 'Bagian Keuangan'
+};
+
 const EMPTY_FORM = {
   full_name: '',
   email: '',
@@ -58,12 +68,12 @@ const EMPTY_FORM = {
 };
 
 /**
- * Modul Manajemen Data Guru & Akun 7 Peran SD Binekas (Khusus `admin_it`).
+ * Modul Manajemen Data Guru & Akun 5 Peran SD Binekas (Khusus `admin_it`).
  * Terhubung ke `public.profiles`, `class_teachers`, `student_parents`,
  * dan Edge Function `admin-create-user`.
  */
 export default function TeacherManagementModule() {
-  const { currentRole, classes, students, setActiveModule, addToast } = useSchool();
+  const { currentRole, classes, students, setActiveModule, addToast, refreshMasterData } = useSchool();
 
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -245,7 +255,7 @@ export default function TeacherManagementModule() {
           : ' berhasil diperbarui.';
         addToast('success', 'Profil Akun Diperbarui', `${formData.full_name}${pwdMsg}`);
       } else {
-        await createUserViaEdgeFunction({
+        const createRes = await createUserViaEdgeFunction({
           email: formData.email.trim().toLowerCase(),
           password: formData.password,
           full_name: formData.full_name.trim(),
@@ -257,14 +267,23 @@ export default function TeacherManagementModule() {
           class_ids: formData.role === 'tim_kelas' ? formData.class_ids : [],
           student_ids: formData.role === 'orang_tua' ? formData.student_ids : []
         });
-        addToast(
-          'success',
-          'Akun Pengguna Baru Dibuat',
-          `${formData.full_name} telah didaftarkan ke sistem Sekolah Binekas.`
-        );
+        if (createRes?.needsEmailConfirmation) {
+          addToast(
+            'warning',
+            'Akun Dibuat • Perlu Konfirmasi Email',
+            `${formData.full_name} terdaftar, namun verifikasi email Supabase Auth masih aktif. Konfirmasi email pengguna atau nonaktifkan "Confirm email" di Supabase Auth agar bisa langsung login.`,
+            { duration: 9000 }
+          );
+        } else {
+          addToast(
+            'success',
+            'Akun Pengguna Baru Dibuat',
+            `${formData.full_name} telah didaftarkan ke sistem Sekolah Binekas.`
+          );
+        }
       }
       closeModal();
-      await loadDirectory();
+      await Promise.all([loadDirectory(), refreshMasterData()]);
     } catch (err) {
       addToast('error', 'Gagal Menyimpan Akun', translateSupabaseError(err));
     } finally {
@@ -322,7 +341,7 @@ export default function TeacherManagementModule() {
             <span>Panel Admin IT Sekolah Binekas</span>
           </span>
           <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E293B]">
-            Manajemen Data Guru &amp; Pengguna (7 Peran)
+            Manajemen Data Guru &amp; Pengguna (5 Peran)
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
             Kelola profil pengguna, penugasan wali kelas, relasi orang tua siswa, serta pembuatan
@@ -765,7 +784,18 @@ export default function TeacherManagementModule() {
                   <select
                     id="u-role"
                     value={formData.role}
-                    onChange={(e) => setFormData((p) => ({ ...p, role: e.target.value }))}
+                    onChange={(e) => {
+                      const nextRole = e.target.value;
+                      setFormData((p) => {
+                        const isDefaultUnit =
+                          !p.unit || Object.values(DEFAULT_UNIT_BY_ROLE).includes(p.unit);
+                        return {
+                          ...p,
+                          role: nextRole,
+                          unit: !editingUser && isDefaultUnit ? (DEFAULT_UNIT_BY_ROLE[nextRole] || '') : p.unit
+                        };
+                      });
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm font-semibold"
                   >
                     {LOGIN_ROLE_OPTIONS.map((r) => (

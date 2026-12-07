@@ -14,7 +14,8 @@ import {
   Save,
   UserPlus,
   GraduationCap,
-  ChevronDown
+  ChevronDown,
+  Phone
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
@@ -32,6 +33,7 @@ import {
   combineDateAndWibTime,
   extractWibTimeInput
 } from '../utils/formatters';
+import { resolveStudentParentContact } from '../utils/whatsapp';
 
 /**
  * Halaman Input Kehadiran Harian Manual SD Binekas terhubung ke Supabase `public.attendances`.
@@ -299,14 +301,17 @@ export default function AttendanceInputModule() {
   const handleTriggerAbsenceWa = async (student) => {
     const rec = student.record;
     if (!rec?.id) return;
+    const parentContact = resolveStudentParentContact(student);
     setSendingNotifId(student.id);
     await handleSendParentNotification({
       student_id: student.id,
+      parent_id: parentContact.parentId,
       attendance_id: rec.id,
       notification_type: rec.status === 'terlambat' ? 'late_alert' : 'absence_alert',
       channel: 'whatsapp',
+      recipient_phone: parentContact.phone,
       title: `Pemberitahuan Kehadiran — ${student.full_name}`,
-      message_body: `Yth. Orang Tua/Wali ${student.full_name} (${student.classes?.name || 'SD Binekas'}), pada ${formatDateIndo(selectedDate)} ananda tercatat dengan status ${getStatusMeta(rec.status).label}.${rec.notes ? ` Catatan: ${rec.notes}` : ''}`,
+      message_body: `Yth. ${parentContact.parentName}, Orang Tua/Wali ${student.full_name} (${student.classes?.name || 'SD Binekas'}), pada ${formatDateIndo(selectedDate)} ananda tercatat dengan status ${getStatusMeta(rec.status).label}.${rec.notes ? ` Catatan: ${rec.notes}` : ''}`,
       metadata: { attendance_date: selectedDate, status: rec.status }
     });
     setSendingNotifId(null);
@@ -573,6 +578,7 @@ export default function AttendanceInputModule() {
               const isPastCheckInCutoff =
                 isTodaySelected && hhmmToMinutes(nowWibHHmm) > hhmmToMinutes(startHHmm);
               const isExpanded = Boolean(expandedIds[student.id]);
+              const parentContact = resolveStudentParentContact(student);
 
               return (
                 <article
@@ -621,6 +627,20 @@ export default function AttendanceInputModule() {
                         {rec?.status === 'terlambat' && rec?.late_minutes > 0 && (
                           <span className="text-[#B54708] font-bold">
                             • Telat {rec.late_minutes} mnt
+                          </span>
+                        )}
+                        {(parentContact.hasPhone ||
+                          rec?.status === 'alpa' ||
+                          rec?.status === 'terlambat') && (
+                          <span
+                            className={`inline-flex items-center gap-1 font-semibold ${
+                              parentContact.hasPhone ? 'text-[#006F7A]' : 'text-[#B54708]'
+                            }`}
+                          >
+                            <Phone className="w-3 h-3" aria-hidden="true" />
+                            {parentContact.hasPhone
+                              ? `WA: ${parentContact.parentName} (${parentContact.phone})`
+                              : 'No. WA orang tua belum terdaftar'}
                           </span>
                         )}
                       </div>
@@ -695,6 +715,11 @@ export default function AttendanceInputModule() {
                           <button
                             type="button"
                             disabled={sendingNotifId === student.id}
+                            title={
+                              parentContact.hasPhone
+                                ? `Kirim WhatsApp ke ${parentContact.parentName} (${parentContact.phone})`
+                                : 'Nomor WhatsApp belum terdeteksi pada data siswa lokal — klik untuk mengecek ke server'
+                            }
                             onClick={() => handleTriggerAbsenceWa(student)}
                             className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#F37021]/35 bg-[#F37021]/10 hover:bg-[#F37021]/20 text-[#B54708] text-[11px] font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                           >

@@ -59,11 +59,29 @@ export function translateSupabaseError(error, fallback = 'Terjadi kendala saat m
     return 'Email atau kata sandi yang Anda masukkan salah.';
   }
   if (combined.includes('email not confirmed')) {
-    return 'Akun belum terverifikasi. Hubungi Tim IT Sekolah Binekas.';
+    return 'Email akun belum terkonfirmasi. Periksa kotak masuk email untuk tautan verifikasi, atau minta Tim IT menonaktifkan "Confirm email" di Supabase Auth / mengonfirmasi akun.';
   }
   if (combined.includes('email rate limit exceeded') || combined.includes('over_email_send_rate_limit')) {
     return 'Batas pengiriman email pendaftaran tercapai. Nonaktifkan konfirmasi email pada pengaturan autentikasi atau coba lagi beberapa menit lagi.';
   }
 
   return msg || fallback;
+}
+
+/**
+ * Menentukan apakah error berasal dari Edge Function yang belum di-deploy / tidak terjangkau.
+ */
+export function isEdgeFunctionUnavailable(error) {
+  if (!error) return false;
+  const status = error?.context?.status;
+  if (status === 404 || status === 502 || status === 503) return true;
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    error?.name === 'FunctionsFetchError' ||
+    msg.includes('failed to send') ||
+    msg.includes('fetch') ||
+    msg.includes('404') ||
+    msg.includes('not found') ||
+    msg.includes('edge function')
+  );
 }

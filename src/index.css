@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -19,11 +20,212 @@
     font-family: var(--font-sans);
     color: #1E293B;
     background-color: #F8FAFC;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color: #F1F5F9;
+    background-color: #0B1120;
+    color-scheme: dark;
+  }
+
+  html:not(.dark) select,
+  html:not(.dark) input,
+  html:not(.dark) textarea {
+    color-scheme: light;
+  }
+
+  html.dark select,
+  html.dark input,
+  html.dark textarea {
+    color-scheme: dark;
   }
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
   }
+}
+
+/* ============================================================================
+   UI/UX Pro Max Dark Mode Token Layer (WCAG AA >= 4.5:1 Contrast)
+   Permukaan gelap terde-saturasi (#0B1120 canvas, #111827 card, #1E293B muted)
+   dengan aksen tonal cerah yang tetap selaras dengan identitas Sekolah Binekas.
+   ============================================================================ */
+html.dark body {
+  background-color: #0B1120;
+  color: #F1F5F9;
+}
+
+html.dark .bg-white {
+  background-color: #111827 !important;
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(17, 24, 39, 0.94) !important;
+}
+
+html.dark .bg-\[\#F8FAFC\],
+html.dark .bg-slate-50 {
+  background-color: #0F172A !important;
+}
+
+html.dark .bg-\[\#F8FAFC\]\/80,
+html.dark .bg-\[\#F8FAFC\]\/60,
+html.dark .bg-slate-50\/70 {
+  background-color: rgba(15, 23, 42, 0.85) !important;
+}
+
+html.dark .bg-slate-100 {
+  background-color: #1E293B !important;
+}
+
+html.dark .bg-slate-200,
+html.dark .disabled\:bg-slate-200:disabled,
+html.dark .disabled\:bg-slate-300:disabled {
+  background-color: #1E293B !important;
+}
+
+html.dark .disabled\:text-slate-400:disabled {
+  color: #64748B !important;
+}
+
+html.dark .bg-slate-200\/75 {
+  background-color: rgba(51, 65, 85, 0.8) !important;
+}
+
+html.dark .bg-rose-50 {
+  background-color: rgba(225, 29, 72, 0.16) !important;
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+
+/* Hover & Focus states di mode gelap agar tidak berkedip putih */
+html.dark .hover\:bg-white:hover,
+html.dark .hover\:bg-\[\#F8FAFC\]:hover,
+html.dark .hover\:bg-\[\#F8FAFC\]\/80:hover,
+html.dark .hover\:bg-slate-50:hover {
+  background-color: #1E293B !important;
+}
+
+html.dark .hover\:bg-slate-100:hover,
+html.dark .hover\:bg-slate-200:hover,
+html.dark .hover\:bg-slate-200\/70:hover {
+  background-color: #273549 !important;
+}
+
+html.dark .focus\:bg-white:focus {
+  background-color: #0F172A !important;
+}
+
+/* Teks & Kontras >= 4.5:1 di mode gelap */
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-\[\#1E293B\] {
+  color: #F1F5F9 !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-\[\#334155\] {
+  color: #CBD5E1 !important;
+}
+
+html.dark .text-slate-600 {
+  color: #CBD5E1 !important;
+}
+
+html.dark .text-slate-500 {
+  color: #94A3B8 !important;
+}
+
+html.dark .text-slate-400 {
+  color: #94A3B8 !important;
+}
+
+html.dark .hover\:text-slate-900:hover,
+html.dark .hover\:text-slate-800:hover,
+html.dark .hover\:text-slate-700:hover {
+  color: #F8FAFC !important;
+}
+
+/* Aksen tonal cerah untuk badge & label status di latar gelap */
+html.dark .text-\[\#006F7A\],
+html.dark .text-\[\#007E8B\] {
+  color: #5EEAD4 !important;
+}
+
+html.dark .text-\[\#3F6B0B\] {
+  color: #A3E635 !important;
+}
+
+html.dark .text-\[\#B54708\] {
+  color: #FDBA74 !important;
+}
+
+html.dark .text-\[\#B91C1C\],
+html.dark .text-\[\#991B1B\],
+html.dark .text-\[\#9F1239\] {
+  color: #FCA5A5 !important;
+}
+
+html.dark .text-\[\#0369A1\] {
+  color: #7DD3FC !important;
+}
+
+html.dark .text-amber-800 {
+  color: #FCD34D !important;
+}
+
+/* Border & Divider */
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-200\/70,
+html.dark .border-slate-300 {
+  border-color: #334155 !important;
+}
+
+html.dark .border-slate-100 {
+  border-color: #1E293B !important;
+}
+
+html.dark .border-rose-200 {
+  border-color: rgba(244, 63, 94, 0.35) !important;
+}
+
+html.dark .border-amber-200 {
+  border-color: rgba(245, 158, 11, 0.35) !important;
+}
+
+html.dark .divide-slate-100 > :not(:last-child) {
+  border-color: #1E293B !important;
+}
+
+html.dark .bg-slate-200.w-px,
+html.dark span.bg-slate-200 {
+  background-color: #334155 !important;
+}
+
+/* Shadow adaptif untuk mode gelap */
+html.dark .shadow-slate-200\/50,
+html.dark .shadow-slate-200\/70 {
+  --tw-shadow-color: rgba(2, 6, 23, 0.75) !important;
+}
+
+/* Pastikan tombol solid/banner dengan latar berwarna tetap mempertahankan teks putih kontras */
+html.dark .bg-\[\#0099A8\] .text-white,
+html.dark .bg-\[\#006F7A\] .text-white,
+html.dark .bg-\[\#76BC21\] .text-white,
+html.dark .bg-\[\#F37021\] .text-white,
+html.dark .bg-\[\#E31E24\] .text-white,
+html.dark .bg-\[\#B91C1C\] .text-white,
+html.dark .bg-\[\#29ABE2\] .text-white {
+  color: #FFFFFF !important;
+}
+
+html.dark .bg-gradient-to-r.from-\[\#006F7A\] {
+  background-image: linear-gradient(to right, #0E4D57, #0F6674) !important;
+  border-color: #155E75 !important;
 }
 
 /* Menghormati preferensi reduced motion untuk aksesibilitas */
@@ -38,7 +240,8 @@
 
 /* Gaya cetak khusus Halaman Raport Kehadiran Siswa SD Binekas */
 @media print {
-  body {
+  body,
+  html.dark body {
     background: #FFFFFF !important;
     color: #1E293B !important;
   }
@@ -54,5 +257,7 @@
     padding: 0 !important;
     max-width: 100% !important;
     width: 100% !important;
+    background: #FFFFFF !important;
+    color: #1E293B !important;
   }
 }

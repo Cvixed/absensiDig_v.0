@@ -1,5 +1,6 @@
 import { requireSupabase, createEphemeralAuthClient } from '../lib/supabaseClient';
-import { translateSupabaseError } from './errorTranslator';
+import { translateSupabaseError, isEdgeFunctionUnavailable } from './errorTranslator';
+import { normalizeWhatsAppPhone } from '../utils/whatsapp';
 
 /**
  * Mengambil seluruh daftar akun pengguna (`public.profiles`) beserta
@@ -47,14 +48,13 @@ export async function fetchUserDirectory() {
 }
 
 /**
- * Membuat akun baru secara aman melalui fungsi admin atau fallback registrasi + update profil Admin IT.
+ * Membuat akun baru secara aman melalui Edge Function `admin-create-user`
+ * atau fallback registrasi + update profil Admin IT (+ RPC konfirmasi bila tersedia).
  */
 export async function createUserViaEdgeFunction(payload) {
   const supabase = requireSupabase();
   const cleanEmail = String(payload?.email || '').trim().toLowerCase();
-  const cleanPhone = payload?.phone
-    ? String(payload.phone).trim().replace(/^0/, '62')
-    : null;
+  const cleanPhone = normalizeWhatsAppPhone(payload?.phone);
 
   try {
     const { data, error } = await supabase.functions.invoke('admin-create-user', {
@@ -62,39 +62,23 @@ export async function createUserViaEdgeFunction(payload) {
     });
 
     if (!error && data && data.ok !== false) {
-      return data;
+      return { ...data, needsEmailConfirmation: false };
     }
 
     if (data && data.ok === false && data.error) {
       throw new Error(data.error);
     }
 
-    const msg = String(error?.message || '').toLowerCase();
-    const isNetworkOrMissingFn =
-      !error ||
-      msg.includes('failed to send') ||
-      msg.includes('fetch') ||
-      msg.includes('404') ||
-      msg.includes('not found') ||
-      error?.name === 'FunctionsFetchError';
-
-    if (!isNetworkOrMissingFn) {
+    if (!isEdgeFunctionUnavailable(error)) {
       throw new Error(translateSupabaseError(error, 'Gagal membuat akun pengguna baru.'));
     }
   } catch (invokeErr) {
-    const errText = String(invokeErr?.message || '').toLowerCase();
-    const canFallback =
-      errText.includes('failed to send') ||
-      errText.includes('fetch') ||
-      errText.includes('edge function') ||
-      errText.includes('404') ||
-      errText.includes('not found');
-    if (!canFallback) {
+    if (!isEdgeFunctionUnavailable(invokeErr)) {
       throw invokeErr;
     }
   }
 
-  // Fallback langsung saat layanan Edge Function belum aktif: signUp via client non-persisten + upsert profil oleh Admin IT
+  // Fallback saat Edge Function belum di-deploy: signUp via client non-persisten + upsert profil oleh Admin IT
   const ephemeral = createEphemeralAuthClient();
   const { data: signUpData, error: signUpErr } = await ephemeral.auth.signUp({
     email: cleanEmail,
@@ -156,7 +140,29 @@ export async function createUserViaEdgeFunction(payload) {
     { classIds, studentIds }
   );
 
-  return { ok: true, user: createdUser };
+  // Jika migrasi RPC 0008 sudah diterapkan, konfirmasi email & sinkronkan role di auth.users
+  let rpcConfirmed = false;
+  try {
+    const { data: rpcRes, error: rpcErr } = await supabase.rpc('admin_confirm_and_sync_user', {
+      p_user_id: createdUser.id,
+      p_role: profilePayload.role
+    });
+    if (!rpcErr && rpcRes?.ok) {
+      rpcConfirmed = true;
+    }
+  } catch {
+    rpcConfirmed = false;
+  }
+
+  const isConfirmed = Boolean(
+    signUpData?.session || createdUser?.email_confirmed_at || rpcConfirmed
+  );
+
+  return {
+    ok: true,
+    user: createdUser,
+    needsEmailConfirmation: !isConfirmed
+  };
 }
 
 /**
@@ -169,12 +175,13 @@ export async function updateUserProfileAndAssignments(
   { classIds = null, studentIds = null, newPassword = null, userEmail = null } = {}
 ) {
   const supabase = requireSupabase();
+  const cleanPhone = normalizeWhatsAppPhone(profilePatch.phone);
 
   const { data: updatedProfile, error: profileErr } = await supabase
     .from('profiles')
     .update({
       full_name: profilePatch.full_name,
-      phone: profilePatch.phone || null,
+      phone: cleanPhone,
       nip: profilePatch.nip || null,
       unit: profilePatch.unit || null,
       role: profilePatch.role,
@@ -237,7 +244,41 @@ export async function updateUserProfileAndAssignments(
   let passwordUpdated = false;
   let passwordResetEmailSent = false;
 
-  if (newPassword && String(newPassword).length >= 8) {
+  // Sinkronkan role (dan password bila diisi) ke auth.users via Edge Function atau RPC bila tersedia
+  let edgeUpdated = false;
+  try {
+    const body = { user_id: profileId, role: profilePatch.role };
+    if (newPassword && String(newPassword).length >= 8) {
+      body.password = String(newPassword);
+    }
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke('admin-update-user', {
+      body
+    });
+    if (!fnErr && fnData?.ok !== false) {
+      edgeUpdated = true;
+      if (body.password) passwordUpdated = true;
+    } else if (fnErr && !isEdgeFunctionUnavailable(fnErr) && body.password) {
+      throw new Error(translateSupabaseError(fnErr, 'Gagal memperbarui akun pengguna.'));
+    }
+  } catch (err) {
+    if (!isEdgeFunctionUnavailable(err) && newPassword) {
+      throw err;
+    }
+    edgeUpdated = false;
+  }
+
+  if (!edgeUpdated) {
+    try {
+      await supabase.rpc('admin_confirm_and_sync_user', {
+        p_user_id: profileId,
+        p_role: profilePatch.role
+      });
+    } catch {
+      // Abaikan jika RPC 0008 belum diterapkan
+    }
+  }
+
+  if (newPassword && String(newPassword).length >= 8 && !passwordUpdated) {
     const {
       data: { user: currentAuthUser }
     } = await supabase.auth.getUser();
@@ -250,32 +291,17 @@ export async function updateUserProfileAndAssignments(
         throw new Error(translateSupabaseError(pwdErr, 'Gagal memperbarui kata sandi Anda.'));
       }
       passwordUpdated = true;
-    } else {
-      let edgeUpdated = false;
-      try {
-        const { data: fnData, error: fnErr } = await supabase.functions.invoke('admin-update-user', {
-          body: { user_id: profileId, password: String(newPassword) }
-        });
-        if (!fnErr && fnData?.ok !== false) {
-          edgeUpdated = true;
-          passwordUpdated = true;
-        }
-      } catch {
-        edgeUpdated = false;
+    } else if (!edgeUpdated && userEmail) {
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(userEmail);
+      if (resetErr) {
+        throw new Error(
+          translateSupabaseError(
+            resetErr,
+            'Profil disimpan, namun gagal mengirim tautan atur ulang kata sandi.'
+          )
+        );
       }
-
-      if (!edgeUpdated && userEmail) {
-        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(userEmail);
-        if (resetErr) {
-          throw new Error(
-            translateSupabaseError(
-              resetErr,
-              'Profil disimpan, namun gagal mengirim tautan atur ulang kata sandi.'
-            )
-          );
-        }
-        passwordResetEmailSent = true;
-      }
+      passwordResetEmailSent = true;
     }
   }
 

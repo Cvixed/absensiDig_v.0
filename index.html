@@ -12,8 +12,18 @@
       href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('binekas-theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#F8FAFC] text-[#1E293B] antialiased selection:bg-[#0099A8]/15 selection:text-[#006F7A]">
+  <body class="bg-[#F8FAFC] dark:bg-[#0B1120] text-[#1E293B] dark:text-slate-100 antialiased selection:bg-[#0099A8]/15 selection:text-[#006F7A] dark:selection:bg-[#2DD4BF]/20 dark:selection:text-[#5EEAD4]">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

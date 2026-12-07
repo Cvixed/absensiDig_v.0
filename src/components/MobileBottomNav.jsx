@@ -13,7 +13,8 @@ import {
   Clock,
   History,
   LogOut,
-  X
+  X,
+  CalendarDays
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { getInitials } from '../utils/formatters';
@@ -263,60 +264,70 @@ export default function MobileBottomNav() {
                   </div>
                 </div>
 
-                {!isParent && !isUks && (
-                  <div className="grid grid-cols-1 gap-2">
-                    {currentRole.canAccessWeekly && (
-                      <button
-                        type="button"
-                        onClick={() => navigateAndClose('weekly_report')}
-                        className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
-                      >
-                        <CalendarRange className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                        <span>Laporan Mingguan</span>
-                      </button>
-                    )}
-                    {currentRole.canExportImportCsv && (
-                      <button
-                        type="button"
-                        onClick={() => navigateAndClose('export_csv')}
-                        className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
-                      >
-                        <FileSpreadsheet className="w-4 h-4 text-[#15803D]" aria-hidden="true" />
-                        <span>Export CSV &amp; Impor</span>
-                      </button>
-                    )}
-                    {currentRole.canManageUsers && (
-                      <button
-                        type="button"
-                        onClick={() => navigateAndClose('teachers')}
-                        className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
-                      >
-                        <GraduationCap className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                        <span>Manajemen Akun &amp; Guru</span>
-                      </button>
-                    )}
-                    {currentRole.canManageSchedule && (
-                      <button
-                        type="button"
-                        onClick={() => navigateAndClose('schedule_settings')}
-                        className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
-                      >
-                        <Clock className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                        <span>Jam Masuk &amp; Pulang</span>
-                      </button>
-                    )}
-                    {currentRole.canViewAuditLogs && (
-                      <button
-                        type="button"
-                        onClick={() => navigateAndClose('audit_log')}
-                        className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
-                      >
-                        <History className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
-                        <span>Audit Log &amp; Peran</span>
-                      </button>
-                    )}
-                  </div>
-                )}
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigateAndClose('academic_calendar')}
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
+                  >
+                    <CalendarDays className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+                    <span>Kalender Akademik</span>
+                  </button>
+                  {!isParent && !isUks && (
+                    <>
+                      {currentRole.canAccessWeekly && (
+                        <button
+                          type="button"
+                          onClick={() => navigateAndClose('weekly_report')}
+                          className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
+                        >
+                          <CalendarRange className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+                          <span>Laporan Mingguan</span>
+                        </button>
+                      )}
+                      {currentRole.canExportImportCsv && (
+                        <button
+                          type="button"
+                          onClick={() => navigateAndClose('export_csv')}
+                          className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-4 h-4 text-[#15803D]" aria-hidden="true" />
+                          <span>Export CSV &amp; Impor</span>
+                        </button>
+                      )}
+                      {currentRole.canManageUsers && (
+                        <button
+                          type="button"
+                          onClick={() => navigateAndClose('teachers')}
+                          className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
+                        >
+                          <GraduationCap className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+                          <span>Manajemen Akun &amp; Guru</span>
+                        </button>
+                      )}
+                      {currentRole.canManageSchedule && (
+                        <button
+                          type="button"
+                          onClick={() => navigateAndClose('schedule_settings')}
+                          className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
+                        >
+                          <Clock className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+                          <span>Jam Masuk &amp; Pulang</span>
+                        </button>
+                      )}
+                      {currentRole.canViewAuditLogs && (
+                        <button
+                          type="button"
+                          onClick={() => navigateAndClose('audit_log')}
+                          className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border border-slate-200 bg-white text-left text-sm font-bold text-slate-800 cursor-pointer"
+                        >
+                          <History className="w-4 h-4 text-[#0099A8]" aria-hidden="true" />
+                          <span>Audit Log &amp; Peran</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
 
                 <button
                   type="button"

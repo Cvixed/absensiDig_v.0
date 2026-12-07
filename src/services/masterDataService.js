@@ -127,7 +127,7 @@ export async function fetchStudents({ classId = null, includeParents = true } = 
       medical_notes, emergency_contact_name, emergency_contact_phone, is_active, imported_batch_id,
       classes:class_id (id, code, name, grade_level, phase, school_start_time, school_end_time),
       student_parents (
-        id, relationship, is_primary_contact, receive_whatsapp,
+        id, parent_id, relationship, is_primary_contact, receive_whatsapp,
         profiles:parent_id (id, full_name, phone, email)
       )
     `
@@ -185,6 +185,103 @@ export function findHolidayForDate(calendarEvents = [], dateIso, phase = null) {
         (!ev.applies_to_phase || !phase || ev.applies_to_phase === phase)
     ) || null
   );
+}
+
+/**
+ * Menambahkan agenda / hari libur baru pada `public.academic_calendar` (khusus `admin_it`).
+ */
+export async function createCalendarEvent({
+  academicYearId,
+  eventDate,
+  title,
+  description = null,
+  eventType = 'libur_sekolah',
+  isSchoolDay = false,
+  appliesToPhase = null
+}) {
+  const supabase = requireSupabase();
+  if (!academicYearId) throw new Error('Tahun ajaran belum dipilih.');
+  if (!eventDate) throw new Error('Tanggal acara wajib diisi.');
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle) throw new Error('Judul acara / hari libur wajib diisi.');
+
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+
+  const { data, error } = await supabase
+    .from('academic_calendar')
+    .insert({
+      academic_year_id: academicYearId,
+      event_date: eventDate,
+      title: cleanTitle,
+      description: description ? String(description).trim() : null,
+      event_type: eventType,
+      is_school_day: Boolean(isSchoolDay),
+      applies_to_phase: appliesToPhase || null,
+      created_by: user?.id || null
+    })
+    .select('id, academic_year_id, event_date, title, description, event_type, is_school_day, applies_to_phase')
+    .single();
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'Gagal menambahkan acara kalender akademik.'));
+  }
+  return data;
+}
+
+/**
+ * Memperbarui acara / hari libur pada `public.academic_calendar` (khusus `admin_it`).
+ */
+export async function updateCalendarEvent(
+  eventId,
+  {
+    eventDate,
+    title,
+    description = null,
+    eventType = 'libur_sekolah',
+    isSchoolDay = false,
+    appliesToPhase = null
+  }
+) {
+  const supabase = requireSupabase();
+  if (!eventId) throw new Error('ID acara kalender tidak valid.');
+  if (!eventDate) throw new Error('Tanggal acara wajib diisi.');
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle) throw new Error('Judul acara / hari libur wajib diisi.');
+
+  const { data, error } = await supabase
+    .from('academic_calendar')
+    .update({
+      event_date: eventDate,
+      title: cleanTitle,
+      description: description ? String(description).trim() : null,
+      event_type: eventType,
+      is_school_day: Boolean(isSchoolDay),
+      applies_to_phase: appliesToPhase || null
+    })
+    .eq('id', eventId)
+    .select('id, academic_year_id, event_date, title, description, event_type, is_school_day, applies_to_phase')
+    .single();
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'Gagal memperbarui acara kalender akademik.'));
+  }
+  return data;
+}
+
+/**
+ * Menghapus acara / hari libur pada `public.academic_calendar` (khusus `admin_it`).
+ */
+export async function deleteCalendarEvent(eventId) {
+  const supabase = requireSupabase();
+  if (!eventId) throw new Error('ID acara kalender tidak valid.');
+
+  const { error } = await supabase.from('academic_calendar').delete().eq('id', eventId);
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'Gagal menghapus acara kalender akademik.'));
+  }
+  return true;
 }
 
 /**
