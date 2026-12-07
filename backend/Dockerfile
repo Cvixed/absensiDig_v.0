@@ -1,9 +1,11 @@
 # ============================================================================
-# Dockerfile — Sekolah Binekas Backend (Laravel 13 + PHP 8.3 + Apache)
+# Dockerfile — Sekolah Binekas Backend (Laravel 13 + PHP 8.4 + Apache)
 # Dirancang untuk Render Web Service (Root Directory: backend) & Koyeb
 # ============================================================================
 
-FROM php:8.3-apache
+FROM php:8.4-apache
+
+ENV COMPOSER_ALLOW_SUPERUSER=1
 
 # 1. Dependensi sistem & ekstensi PHP (Supabase PostgreSQL, DomPDF, PhpSpreadsheet)
 RUN apt-get update && apt-get install -y --no-install-recommends \
