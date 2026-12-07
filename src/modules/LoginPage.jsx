@@ -85,15 +85,12 @@ export default function LoginPage({ onNotify }) {
           >
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-[#F37021]" aria-hidden="true" />
             <div className="space-y-1">
-              <p className="font-bold">Konfigurasi Supabase (.env) Belum Valid atau Belum Terpasang</p>
+              <p className="font-bold">Konfigurasi Layanan Data Sekolah Belum Lengkap</p>
               {configError ? (
                 <p className="leading-relaxed font-medium">{configError}</p>
               ) : null}
               <p className="leading-relaxed text-xs opacity-90">
-                Pastikan file <code className="font-mono font-bold">.env</code> berisi{' '}
-                <code className="font-mono font-bold">VITE_SUPABASE_URL=https://&lt;project-ref&gt;.supabase.co</code>{' '}
-                dan <code className="font-mono font-bold">VITE_SUPABASE_ANON_KEY=sb_publishable_...</code>{' '}
-                (atau <code className="font-mono font-bold">anon key</code>), lalu mulai ulang server Vite.
+                Mohon periksa konfigurasi environment portal sekolah sebelum melanjutkan login.
               </p>
             </div>
           </div>

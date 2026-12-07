@@ -68,8 +68,26 @@ export function requireSupabase() {
   if (!supabase) {
     throw new Error(
       resolvedSupabaseConfigError ||
-        'Konfigurasi Supabase belum tersedia. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diisi dengan benar pada file .env.'
+        'Konfigurasi server data sekolah belum tersedia. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diisi dengan benar pada file .env.'
     );
   }
   return supabase;
+}
+
+/**
+ * Membuat klien autentikasi sementara tanpa menyimpan sesi browser,
+ * dipakai agar pembuatan akun pengguna baru tidak mengganti sesi Admin yang sedang aktif.
+ */
+export function createEphemeralAuthClient() {
+  if (supabaseConfigError) {
+    throw new Error(supabaseConfigError);
+  }
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: `binekas-ephemeral-${Date.now()}`
+    }
+  });
 }

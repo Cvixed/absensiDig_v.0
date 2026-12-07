@@ -39,7 +39,7 @@ function AuthenticatedApp() {
 
   const renderActiveModule = () => {
     if (currentRole.isParentPortal) {
-      return <ParentPortalModule />;
+      return activeModule === 'rapor_report' ? <RaportModule /> : <ParentPortalModule />;
     }
 
     if (profile.role === 'uks') {

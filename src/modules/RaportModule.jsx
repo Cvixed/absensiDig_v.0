@@ -32,6 +32,7 @@ import {
   fetchStudentHealthSummary,
   downloadRaportPdf
 } from '../services/reportService';
+import { fetchDailyAttendance } from '../services/attendanceService';
 import { isLaravelApiConfigured } from '../lib/laravelApiClient';
 import { translateSupabaseError } from '../services/errorTranslator';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
@@ -119,6 +120,7 @@ export default function RaportModule() {
     currentRole,
     classes,
     students,
+    linkedChildren,
     selectedDate,
     activeAcademicYear,
     dataVersion,
@@ -126,6 +128,7 @@ export default function RaportModule() {
   } = useSchool();
 
   const isUksOnly = profile?.role === 'uks';
+  const isParentOnly = Boolean(currentRole?.isParentPortal);
   const monthOptions = useMemo(() => getRecentMonthOptions(6), []);
 
   const [activeTab, setActiveTab] = useState(() => (isUksOnly ? 'kesehatan' : 'raport_siswa'));
@@ -157,21 +160,90 @@ export default function RaportModule() {
       setLoading(true);
       try {
         const clsParam = selectedClass === 'semua' ? null : selectedClass;
-        const [mRes, wRes, hRes, lRes] = await Promise.all([
-          fetchMonthlyReport({ yearMonth: selectedMonth, classId: clsParam }),
+        const [yNum, mNum] = String(selectedMonth || '').split('-').map(Number);
+        const lastDay = yNum && mNum ? new Date(yNum, mNum, 0).getDate() : 31;
+        const monthStartIso = `${selectedMonth}-01`;
+        const monthEndIso = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`;
+
+        const [mRes, wRes, hRes, lRes, parentDailyRes] = await Promise.all([
+          isParentOnly
+            ? Promise.resolve([])
+            : fetchMonthlyReport({ yearMonth: selectedMonth, classId: clsParam }),
           fetchWeeklyReport({ classId: clsParam }),
           currentRole.canAccessHealth
             ? fetchStudentHealthSummary({ yearMonth: selectedMonth, classId: clsParam })
             : Promise.resolve([]),
           currentRole.canAccessLateAlerts
             ? fetchLateThresholdAlerts({ classId: clsParam })
+            : Promise.resolve([]),
+          isParentOnly
+            ? fetchDailyAttendance({ startDate: monthStartIso, endDate: monthEndIso })
             : Promise.resolve([])
         ]);
 
+        let resolvedMonthly = mRes;
+        let resolvedHealth = hRes;
+
+        if (isParentOnly && Array.isArray(linkedChildren) && linkedChildren.length > 0) {
+          resolvedMonthly = linkedChildren.map((child) => {
+            const childDaily = parentDailyRes.filter((d) => d.student_id === child.id);
+            const hadirCount = childDaily.filter((d) => d.status === 'hadir').length;
+            const terlambatCount = childDaily.filter((d) => d.status === 'terlambat').length;
+            const sakitCount = childDaily.filter((d) => d.status === 'sakit').length;
+            const izinCount = childDaily.filter((d) => d.status === 'izin').length;
+            const alpaCount = childDaily.filter((d) => d.status === 'alpa').length;
+            const pulangAwalCount = childDaily.filter((d) => d.status === 'pulang_awal').length;
+            const totalLateMinutes = childDaily.reduce(
+              (acc, d) => acc + Number(d.late_minutes || 0),
+              0
+            );
+            const totalRecorded = childDaily.length;
+            const presentCount = hadirCount + terlambatCount + pulangAwalCount;
+            const pct =
+              totalRecorded > 0 ? Math.round((presentCount / totalRecorded) * 1000) / 10 : 100;
+
+            return {
+              student_id: child.id,
+              nis: child.nis,
+              nisn: child.nisn || '',
+              student_name: child.full_name,
+              gender: child.gender,
+              class_id: child.class_id,
+              class_name: child.classes?.name || '-',
+              phase: child.classes?.phase || '-',
+              year_month: selectedMonth,
+              effective_school_days: 22,
+              total_recorded_days: totalRecorded,
+              hadir_count: hadirCount,
+              terlambat_count: terlambatCount,
+              sakit_count: sakitCount,
+              izin_count: izinCount,
+              alpa_count: alpaCount,
+              pulang_awal_count: pulangAwalCount,
+              total_late_minutes: totalLateMinutes,
+              attendance_rate_pct: pct
+            };
+          });
+
+          resolvedHealth = linkedChildren.map((child) => {
+            const sickDaily = parentDailyRes.filter(
+              (d) => d.student_id === child.id && (d.status === 'sakit' || d.health_notes)
+            );
+            const latestSick = sickDaily[0];
+            return {
+              student_id: child.id,
+              sick_days_count: sickDaily.filter((d) => d.status === 'sakit').length,
+              latest_health_notes: latestSick?.health_notes || '',
+              latest_uks_followup_status: latestSick?.uks_followup_status || 'tidak_perlu',
+              latest_uks_followup_notes: latestSick?.uks_followup_notes || ''
+            };
+          });
+        }
+
         if (active) {
-          setMonthlyRows(mRes);
+          setMonthlyRows(resolvedMonthly);
           setWeeklyRows(wRes);
-          setHealthRows(hRes);
+          setHealthRows(resolvedHealth);
           setLateAlerts(lRes);
         }
       } catch (err) {
@@ -186,6 +258,8 @@ export default function RaportModule() {
     };
   }, [
     isUksOnly,
+    isParentOnly,
+    linkedChildren,
     selectedMonth,
     selectedClass,
     currentRole.canAccessHealth,
@@ -204,7 +278,38 @@ export default function RaportModule() {
 
   const filteredMonthlyRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return monthlyRows.filter((r) => {
+    const linkedIds = isParentOnly ? new Set((linkedChildren || []).map((c) => c.id)) : null;
+
+    let baseRows = monthlyRows;
+    if (isParentOnly && linkedChildren?.length > 0) {
+      const existingById = new Map(monthlyRows.map((r) => [r.student_id, r]));
+      baseRows = linkedChildren.map((child) => {
+        if (existingById.has(child.id)) return existingById.get(child.id);
+        return {
+          student_id: child.id,
+          nis: child.nis,
+          nisn: child.nisn || '',
+          student_name: child.full_name,
+          gender: child.gender,
+          class_id: child.class_id,
+          class_name: child.classes?.name || '-',
+          phase: child.classes?.phase || '-',
+          year_month: selectedMonth,
+          effective_school_days: 22,
+          hadir_count: 0,
+          terlambat_count: 0,
+          sakit_count: 0,
+          izin_count: 0,
+          alpa_count: 0,
+          pulang_awal_count: 0,
+          total_late_minutes: 0,
+          attendance_rate_pct: 100
+        };
+      });
+    }
+
+    return baseRows.filter((r) => {
+      if (linkedIds && !linkedIds.has(r.student_id)) return false;
       if (!q) return true;
       return (
         (r.student_name || '').toLowerCase().includes(q) ||
@@ -213,7 +318,7 @@ export default function RaportModule() {
         (r.class_name || '').toLowerCase().includes(q)
       );
     });
-  }, [monthlyRows, searchQuery]);
+  }, [monthlyRows, searchQuery, isParentOnly, linkedChildren, selectedMonth]);
 
   const activeRow = useMemo(() => {
     if (filteredMonthlyRows.length === 0) return null;
@@ -785,16 +890,16 @@ export default function RaportModule() {
                         <p className="font-bold text-[#1E293B]">Orang Tua / Wali Siswa</p>
                       </div>
                       <div className="border-t border-slate-300 pt-2 mx-4">
-                        <p className="font-bold text-[#1E293B]">
+                        <p className="font-bold text-[#1E293B] whitespace-nowrap">
                           {activeStudentMaster?.emergency_contact_name
                             ? activeStudentMaster.emergency_contact_name
-                            : '( ........................................ )'}
+                            : '( ...................... )'}
                         </p>
                       </div>
                     </div>
                     <div className="space-y-14">
                       <div>
-                        <p className="font-bold text-[#1E293B]">Wali Kelas SD Binekas</p>
+                        <p className="font-bold text-[#1E293B]">Wali Kelas</p>
                       </div>
                       <div className="border-t border-slate-300 pt-2 mx-4">
                         <p className="font-bold text-[#1E293B]">
@@ -805,7 +910,7 @@ export default function RaportModule() {
                     </div>
                     <div className="space-y-14">
                       <div>
-                        <p className="font-bold text-[#1E293B]">Kepala Sekolah SD Binekas</p>
+                        <p className="font-bold text-[#1E293B]">Kepala Sekolah</p>
                       </div>
                       <div className="border-t border-slate-300 pt-2 mx-4">
                         <p className="font-bold text-[#1E293B]">Iyus Nurbaeti, M.Pd.</p>
@@ -887,7 +992,7 @@ export default function RaportModule() {
                 Peringatan Siswa Terlambat ≥ 3 Kali Bulan Berjalan
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Terdeteksi otomatis oleh sistem database untuk tindak lanjut pembinaan kedisiplinan.
+                Terdeteksi otomatis oleh sistem untuk tindak lanjut pembinaan kedisiplinan.
               </p>
             </div>
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#F37021]/15 text-[#B54708] border border-[#F37021]/35 tabular-nums">
@@ -1002,7 +1107,9 @@ export default function RaportModule() {
         </div>
       )}
 
-      <DinasMonthlySummaryPanel title="Ringkasan Kehadiran Bulanan Dinas per Tahun Ajaran & Semester" />
+      {!isParentOnly && (
+        <DinasMonthlySummaryPanel title="Ringkasan Kehadiran Bulanan Dinas per Tahun Ajaran & Semester" />
+      )}
     </div>
   );
 }

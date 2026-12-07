@@ -81,16 +81,14 @@ export default function MobileBottomNav() {
           }
         },
         {
-          id: 'history',
-          label: 'Riwayat',
-          Icon: CalendarCheck,
-          active: false,
+          id: 'raport',
+          label: 'Raport',
+          Icon: FileBarChart,
+          active: activeModule === 'rapor_report' && !openSheet,
           badge: 0,
           onClick: () => {
             setOpenSheet(null);
-            setActiveModule('parent_portal');
-            const el = document.getElementById('main-content');
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setActiveModule('rapor_report');
           }
         },
         {

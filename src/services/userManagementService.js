@@ -1,4 +1,4 @@
-import { requireSupabase } from '../lib/supabaseClient';
+import { requireSupabase, createEphemeralAuthClient } from '../lib/supabaseClient';
 import { translateSupabaseError } from './errorTranslator';
 
 /**
@@ -47,29 +47,116 @@ export async function fetchUserDirectory() {
 }
 
 /**
- * Membuat akun baru secara aman melalui Edge Function `admin-create-user`
- * (menggunakan Auth Admin API di server-side agar `app_metadata.role` terjaga).
+ * Membuat akun baru secara aman melalui fungsi admin atau fallback registrasi + update profil Admin IT.
  */
 export async function createUserViaEdgeFunction(payload) {
   const supabase = requireSupabase();
-  const { data, error } = await supabase.functions.invoke('admin-create-user', {
-    body: payload
+  const cleanEmail = String(payload?.email || '').trim().toLowerCase();
+  const cleanPhone = payload?.phone
+    ? String(payload.phone).trim().replace(/^0/, '62')
+    : null;
+
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-create-user', {
+      body: { ...payload, email: cleanEmail, phone: cleanPhone }
+    });
+
+    if (!error && data && data.ok !== false) {
+      return data;
+    }
+
+    if (data && data.ok === false && data.error) {
+      throw new Error(data.error);
+    }
+
+    const msg = String(error?.message || '').toLowerCase();
+    const isNetworkOrMissingFn =
+      !error ||
+      msg.includes('failed to send') ||
+      msg.includes('fetch') ||
+      msg.includes('404') ||
+      msg.includes('not found') ||
+      error?.name === 'FunctionsFetchError';
+
+    if (!isNetworkOrMissingFn) {
+      throw new Error(translateSupabaseError(error, 'Gagal membuat akun pengguna baru.'));
+    }
+  } catch (invokeErr) {
+    const errText = String(invokeErr?.message || '').toLowerCase();
+    const canFallback =
+      errText.includes('failed to send') ||
+      errText.includes('fetch') ||
+      errText.includes('edge function') ||
+      errText.includes('404') ||
+      errText.includes('not found');
+    if (!canFallback) {
+      throw invokeErr;
+    }
+  }
+
+  // Fallback langsung saat layanan Edge Function belum aktif: signUp via client non-persisten + upsert profil oleh Admin IT
+  const ephemeral = createEphemeralAuthClient();
+  const { data: signUpData, error: signUpErr } = await ephemeral.auth.signUp({
+    email: cleanEmail,
+    password: String(payload?.password || ''),
+    options: {
+      data: {
+        full_name: String(payload?.full_name || '').trim()
+      }
+    }
   });
 
-  if (error) {
-    throw new Error(
-      translateSupabaseError(
-        error,
-        'Gagal memanggil Edge Function admin-create-user. Pastikan fungsi sudah di-deploy.'
-      )
-    );
+  if (signUpErr) {
+    throw new Error(translateSupabaseError(signUpErr, 'Gagal mendaftarkan akun pengguna baru.'));
   }
 
-  if (data && data.ok === false) {
-    throw new Error(data.error || 'Gagal membuat akun pengguna baru.');
+  const createdUser = signUpData?.user;
+  if (!createdUser?.id) {
+    throw new Error('Gagal membuat akun pengguna baru. Silakan periksa email dan kata sandi.');
   }
 
-  return data;
+  if (Array.isArray(createdUser.identities) && createdUser.identities.length === 0) {
+    throw new Error(`Email "${cleanEmail}" sudah terdaftar sebelumnya.`);
+  }
+
+  // Beri jeda singkat agar trigger database selesai membuat baris awal profiles
+  await new Promise((resolve) => setTimeout(resolve, 350));
+
+  const profilePayload = {
+    id: createdUser.id,
+    email: cleanEmail,
+    full_name: String(payload?.full_name || '').trim(),
+    phone: cleanPhone,
+    nip: payload?.nip ? String(payload.nip).trim() : null,
+    unit: payload?.unit ? String(payload.unit).trim() : null,
+    role: payload?.role || 'orang_tua',
+    is_active: payload?.is_active !== false
+  };
+
+  const { error: upsertErr } = await supabase
+    .from('profiles')
+    .upsert(profilePayload, { onConflict: 'id' });
+
+  if (upsertErr) {
+    throw new Error(translateSupabaseError(upsertErr, 'Akun dibuat, namun gagal menyimpan profil peran.'));
+  }
+
+  const classIds =
+    profilePayload.role === 'tim_kelas' && Array.isArray(payload?.class_ids)
+      ? payload.class_ids
+      : [];
+  const studentIds =
+    profilePayload.role === 'orang_tua' && Array.isArray(payload?.student_ids)
+      ? payload.student_ids
+      : [];
+
+  await updateUserProfileAndAssignments(
+    createdUser.id,
+    profilePayload,
+    { classIds, studentIds }
+  );
+
+  return { ok: true, user: createdUser };
 }
 
 /**
@@ -79,7 +166,7 @@ export async function createUserViaEdgeFunction(payload) {
 export async function updateUserProfileAndAssignments(
   profileId,
   profilePatch,
-  { classIds = null, studentIds = null } = {}
+  { classIds = null, studentIds = null, newPassword = null, userEmail = null } = {}
 ) {
   const supabase = requireSupabase();
 
@@ -147,7 +234,56 @@ export async function updateUserProfileAndAssignments(
     }
   }
 
-  return updatedProfile;
+  let passwordUpdated = false;
+  let passwordResetEmailSent = false;
+
+  if (newPassword && String(newPassword).length >= 8) {
+    const {
+      data: { user: currentAuthUser }
+    } = await supabase.auth.getUser();
+
+    if (currentAuthUser?.id === profileId) {
+      const { error: pwdErr } = await supabase.auth.updateUser({
+        password: String(newPassword)
+      });
+      if (pwdErr) {
+        throw new Error(translateSupabaseError(pwdErr, 'Gagal memperbarui kata sandi Anda.'));
+      }
+      passwordUpdated = true;
+    } else {
+      let edgeUpdated = false;
+      try {
+        const { data: fnData, error: fnErr } = await supabase.functions.invoke('admin-update-user', {
+          body: { user_id: profileId, password: String(newPassword) }
+        });
+        if (!fnErr && fnData?.ok !== false) {
+          edgeUpdated = true;
+          passwordUpdated = true;
+        }
+      } catch {
+        edgeUpdated = false;
+      }
+
+      if (!edgeUpdated && userEmail) {
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(userEmail);
+        if (resetErr) {
+          throw new Error(
+            translateSupabaseError(
+              resetErr,
+              'Profil disimpan, namun gagal mengirim tautan atur ulang kata sandi.'
+            )
+          );
+        }
+        passwordResetEmailSent = true;
+      }
+    }
+  }
+
+  return {
+    ...updatedProfile,
+    passwordUpdated,
+    passwordResetEmailSent
+  };
 }
 
 /**

@@ -101,7 +101,7 @@ export default function AddStudentModal({ isOpen, onClose, defaultClassId = '' }
                 Tambah Siswa Satuan
               </h2>
               <p className="text-xs text-white/85">
-                Tambahkan data siswa secara manual langsung ke database kelas
+                Tambahkan data siswa secara manual langsung ke daftar kelas
               </p>
             </div>
           </div>

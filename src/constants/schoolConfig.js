@@ -189,7 +189,7 @@ export const ROLES = [
     canManageSchedule: false,
     canAccessMonthly: false,
     canAccessWeekly: false,
-    canAccessRaport: false,
+    canAccessRaport: true,
     canAccessLateAlerts: false,
     canAccessHealth: false,
     canEditUksFollowUp: false,

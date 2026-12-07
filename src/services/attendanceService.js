@@ -10,7 +10,8 @@ export async function fetchDailyAttendance({
   startDate = null,
   endDate = null,
   classId = null,
-  studentId = null
+  studentId = null,
+  academicYearId = null
 } = {}) {
   const supabase = requireSupabase();
   let query = supabase
@@ -33,6 +34,7 @@ export async function fetchDailyAttendance({
   if (endDate) query = query.lte('attendance_date', endDate);
   if (classId) query = query.eq('class_id', classId);
   if (studentId) query = query.eq('student_id', studentId);
+  if (academicYearId) query = query.eq('academic_year_id', academicYearId);
 
   const { data, error } = await query;
   if (error) {

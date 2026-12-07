@@ -761,7 +761,7 @@ export default function CsvExportModule({ scope: initialScope = 'harian' }) {
               {scopeConfig.title}
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Saring data langsung dari database, periksa pratinjau tabel, lalu unduh berkas CSV
+              Saring data presensi, periksa pratinjau tabel, lalu unduh berkas CSV
               (UTF-8 BOM) atau Excel (.xlsx) yang rapi di Microsoft Excel &amp; Google Sheets.
             </p>
           </div>
@@ -1053,7 +1053,7 @@ export default function CsvExportModule({ scope: initialScope = 'harian' }) {
             {loading ? (
               <div className="p-10 flex flex-col items-center gap-2 text-slate-500">
                 <Loader2 className="w-6 h-6 animate-spin text-[#0099A8]" aria-hidden="true" />
-                <p className="text-sm font-semibold">Mengambil data laporan dari Supabase...</p>
+                <p className="text-sm font-semibold">Mengambil data laporan...</p>
               </div>
             ) : exportDataset.rows.length === 0 ? (
               <div className="p-10 text-center space-y-2">
@@ -1321,7 +1321,7 @@ export default function CsvExportModule({ scope: initialScope = 'harian' }) {
                 Pilih berkas CSV / Excel (.xlsx, .xls) presensi {selectedClassObj ? `(${selectedClassObj.name})` : '(Semua Kelas)'}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Data akan divalidasi untuk tanggal {formatDateIndo(importDate)} ({importScopedStudents.length} siswa terjangkau) sebelum disimpan ke Supabase.
+                Data akan divalidasi untuk tanggal {formatDateIndo(importDate)} ({importScopedStudents.length} siswa terjangkau) sebelum disimpan ke sistem.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1448,7 +1448,7 @@ export default function CsvExportModule({ scope: initialScope = 'harian' }) {
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0099A8] hover:bg-[#007E8B] disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Simpan {attendanceImportPreview.validCount} Data ke Supabase</span>
+                  <span>Simpan {attendanceImportPreview.validCount} Data Presensi</span>
                 </button>
               </div>
             </div>
@@ -1574,7 +1574,7 @@ export default function CsvExportModule({ scope: initialScope = 'harian' }) {
                 Unggah file CSV / Excel (.xlsx, .xls) Master Siswa {selectedClassObj ? `(${selectedClassObj.name})` : ''}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Siswa dengan NIS yang sama akan diperbarui otomatis (upsert) dan langsung tersimpan ke database Supabase.
+                Siswa dengan NIS yang sama akan diperbarui otomatis dan langsung tersimpan ke data sekolah.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1762,7 +1762,7 @@ export default function CsvExportModule({ scope: initialScope = 'harian' }) {
                   <>
                     <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
                       Sebanyak <strong className="text-[#006F7A]">{sourceStudents.length} siswa</strong>{' '}
-                      akan langsung diperbarui kelasnya di database dan tersinkron ke seluruh modul.
+                      akan langsung diperbarui kelasnya dan tersinkron ke seluruh modul.
                     </p>
                     <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                       <button

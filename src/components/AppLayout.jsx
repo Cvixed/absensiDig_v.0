@@ -261,7 +261,10 @@ export default function AppLayout({ children }) {
   // Menyusun daftar menu tingkat atas lainnya secara ketat berdasarkan izin RBAC peran aktif
   const primaryMenuItems = useMemo(() => {
     if (currentRole.isParentPortal) {
-      return [{ id: 'parent_portal', label: 'Portal Orang Tua', Icon: Home }];
+      return [
+        { id: 'parent_portal', label: 'Portal Orang Tua', Icon: Home },
+        { id: 'rapor_report', label: 'Raport & Pemantauan', Icon: Award }
+      ];
     }
 
     if (profile?.role === 'uks') {
@@ -696,15 +699,6 @@ export default function AppLayout({ children }) {
                 <span className="hidden sm:inline">{currentRole.label}</span>
                 <span className="sm:hidden">{currentRole.shortLabel}</span>
               </span>
-
-              <button
-                type="button"
-                onClick={() => handleLogout()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 hover:text-[#B91C1C] hover:border-[#E31E24]/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-              >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Keluar</span>
-              </button>
             </div>
           </div>
         </header>

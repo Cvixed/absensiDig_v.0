@@ -533,7 +533,7 @@ export default function AttendanceInputModule() {
         {masterLoading || dailyLoading ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-10 flex flex-col items-center gap-2 text-slate-500">
             <Loader2 className="w-6 h-6 animate-spin text-[#0099A8]" aria-hidden="true" />
-            <p className="text-sm font-semibold">Memuat data siswa dan presensi dari Supabase...</p>
+            <p className="text-sm font-semibold">Memuat data siswa dan presensi...</p>
           </div>
         ) : filteredStudents.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
@@ -712,161 +712,167 @@ export default function AttendanceInputModule() {
                   {/* Detail Kontekstual (Tertutup otomatis setelah selesai input, dapat dibuka via Detail) */}
                   {activeStatus !== 'belum_diabsen' && isExpanded && (
                     <div className="mt-2.5 pt-2.5 border-t border-slate-100 space-y-2">
-                      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
-                        {/* Jam Masuk & Pulang */}
-                        <div className="md:col-span-2">
-                          <label
-                            htmlFor={`checkin-${student.id}`}
-                            className="block text-[11px] font-bold text-slate-600 mb-1"
-                          >
-                            Jam Masuk (WIB)
-                          </label>
-                          <input
-                            id={`checkin-${student.id}`}
-                            type="time"
-                            disabled={!editable}
-                            value={draft.checkInHHmm}
-                            onChange={(e) => {
-                              const nextCheckIn = e.target.value;
-                              updateDraft(student, {
-                                checkInHHmm: nextCheckIn,
-                                ...(activeStatus === 'terlambat'
-                                  ? { lateMinutes: calcLateMinutes(startHHmm, nextCheckIn) }
-                                  : {})
-                              });
-                            }}
-                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-                          />
-                        </div>
-
-                        <div className="md:col-span-2">
-                          <label
-                            htmlFor={`checkout-${student.id}`}
-                            className="block text-[11px] font-bold text-slate-600 mb-1"
-                          >
-                            Jam Pulang (WIB)
-                          </label>
-                          <input
-                            id={`checkout-${student.id}`}
-                            type="time"
-                            disabled={!editable}
-                            value={draft.checkOutHHmm}
-                            onChange={(e) => updateDraft(student, { checkOutHHmm: e.target.value })}
-                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-                          />
-                        </div>
-
-                        {activeStatus === 'terlambat' && (
-                          <div className="md:col-span-2">
+                      <div className="flex flex-col lg:flex-row lg:items-end gap-3">
+                        <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+                          {/* Jam Masuk & Pulang */}
+                          <div className="lg:col-span-2">
                             <label
-                              htmlFor={`late-${student.id}`}
-                              className="block text-[11px] font-bold text-[#B54708] mb-1"
+                              htmlFor={`checkin-${student.id}`}
+                              className="block text-[11px] font-bold text-slate-600 mb-1"
                             >
-                              Menit Terlambat
+                              Jam Masuk (WIB)
                             </label>
                             <input
-                              id={`late-${student.id}`}
-                              type="number"
-                              min={0}
-                              max={240}
+                              id={`checkin-${student.id}`}
+                              type="time"
                               disabled={!editable}
-                              value={draft.lateMinutes}
+                              value={draft.checkInHHmm}
                               onChange={(e) => {
-                                const nextLate = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                const nextCheckIn = e.target.value;
                                 updateDraft(student, {
-                                  lateMinutes: nextLate,
-                                  checkInHHmm: addMinutesToHHmm(startHHmm, nextLate)
+                                  checkInHHmm: nextCheckIn,
+                                  ...(activeStatus === 'terlambat'
+                                    ? { lateMinutes: calcLateMinutes(startHHmm, nextCheckIn) }
+                                    : {})
                                 });
                               }}
-                              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#F37021]/35 bg-[#F37021]/5 text-xs font-bold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                             />
-                            <p className="text-[10px] font-semibold text-[#B54708] mt-1 tabular-nums">
-                              Selisih otomatis dari {startHHmm} WIB
-                            </p>
                           </div>
-                        )}
 
-                        {activeStatus === 'sakit' && (
-                          <div className="md:col-span-4">
+                          <div className="lg:col-span-2">
                             <label
-                              htmlFor={`health-${student.id}`}
-                              className="block text-[11px] font-bold text-[#B91C1C] mb-1"
+                              htmlFor={`checkout-${student.id}`}
+                              className="block text-[11px] font-bold text-slate-600 mb-1"
+                            >
+                              Jam Pulang (WIB)
+                            </label>
+                            <input
+                              id={`checkout-${student.id}`}
+                              type="time"
+                              disabled={!editable}
+                              value={draft.checkOutHHmm}
+                              onChange={(e) => updateDraft(student, { checkOutHHmm: e.target.value })}
+                              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                            />
+                          </div>
+
+                          {activeStatus === 'terlambat' && (
+                            <div className="lg:col-span-2">
+                              <label
+                                htmlFor={`late-${student.id}`}
+                                className="block text-[11px] font-bold text-[#B54708] mb-1"
+                              >
+                                Menit Terlambat
+                              </label>
+                              <input
+                                id={`late-${student.id}`}
+                                type="number"
+                                min={0}
+                                max={240}
+                                disabled={!editable}
+                                value={draft.lateMinutes}
+                                onChange={(e) => {
+                                  const nextLate = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                  updateDraft(student, {
+                                    lateMinutes: nextLate,
+                                    checkInHHmm: addMinutesToHHmm(startHHmm, nextLate)
+                                  });
+                                }}
+                                className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#F37021]/35 bg-[#F37021]/5 text-xs font-bold text-[#1E293B] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                              />
+                            </div>
+                          )}
+
+                          {activeStatus === 'sakit' && (
+                            <div className="lg:col-span-3">
+                              <label
+                                htmlFor={`health-${student.id}`}
+                                className="block text-[11px] font-bold text-[#B91C1C] mb-1"
+                              >
+                                <span className="inline-flex items-center gap-1">
+                                  <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
+                                  Catatan Kesehatan (UKS)
+                                </span>
+                              </label>
+                              <input
+                                id={`health-${student.id}`}
+                                type="text"
+                                disabled={!editable}
+                                value={draft.healthNotes}
+                                onChange={(e) => updateDraft(student, { healthNotes: e.target.value })}
+                                placeholder="Keluhan / gejala untuk tim UKS..."
+                                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[#E31E24]/30 bg-[#E31E24]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                              />
+                            </div>
+                          )}
+
+                          <div
+                            className={
+                              activeStatus === 'terlambat'
+                                ? rec?.id
+                                  ? 'lg:col-span-3'
+                                  : 'lg:col-span-6'
+                                : activeStatus === 'sakit'
+                                ? rec?.id
+                                  ? 'lg:col-span-2'
+                                  : 'lg:col-span-5'
+                                : rec?.id
+                                ? 'lg:col-span-5'
+                                : 'lg:col-span-8'
+                            }
+                          >
+                            <label
+                              htmlFor={`notes-${student.id}`}
+                              className="block text-[11px] font-bold text-slate-600 mb-1"
                             >
                               <span className="inline-flex items-center gap-1">
-                                <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
-                                Catatan Kesehatan (UKS)
+                                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                                Keterangan Kehadiran
                               </span>
                             </label>
                             <input
-                              id={`health-${student.id}`}
+                              id={`notes-${student.id}`}
                               type="text"
                               disabled={!editable}
-                              value={draft.healthNotes}
-                              onChange={(e) => updateDraft(student, { healthNotes: e.target.value })}
-                              placeholder="Keluhan / gejala untuk tim UKS..."
-                              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[#E31E24]/30 bg-[#E31E24]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                              value={draft.notes}
+                              onChange={(e) => updateDraft(student, { notes: e.target.value })}
+                              placeholder="Catatan izin / keterangan..."
+                              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
                             />
                           </div>
-                        )}
 
-                        <div
-                          className={
-                            activeStatus === 'terlambat'
-                              ? 'md:col-span-3'
-                              : activeStatus === 'sakit'
-                              ? 'md:col-span-2'
-                              : 'md:col-span-4'
-                          }
-                        >
-                          <label
-                            htmlFor={`notes-${student.id}`}
-                            className="block text-[11px] font-bold text-slate-600 mb-1"
-                          >
-                            <span className="inline-flex items-center gap-1">
-                              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                              Keterangan Kehadiran
-                            </span>
-                          </label>
-                          <input
-                            id={`notes-${student.id}`}
-                            type="text"
-                            disabled={!editable}
-                            value={draft.notes}
-                            onChange={(e) => updateDraft(student, { notes: e.target.value })}
-                            placeholder="Catatan izin / keterangan..."
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-                          />
+                          {rec?.id && (
+                            <div className="lg:col-span-3">
+                              <label
+                                htmlFor={`reason-${student.id}`}
+                                className="block text-[11px] font-bold text-[#006F7A] mb-1 truncate"
+                                title="Alasan Koreksi (Opsional • Audit Log)"
+                              >
+                                Alasan Koreksi (Opsional)
+                              </label>
+                              <input
+                                id={`reason-${student.id}`}
+                                type="text"
+                                disabled={!editable}
+                                value={draft.correctionReason}
+                                onChange={(e) =>
+                                  updateDraft(student, { correctionReason: e.target.value })
+                                }
+                                placeholder="Catat alasan jika mengubah status..."
+                                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[#0099A8]/30 bg-[#0099A8]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                              />
+                            </div>
+                          )}
                         </div>
 
-                        {rec?.id && (
-                          <div className="md:col-span-2">
-                            <label
-                              htmlFor={`reason-${student.id}`}
-                              className="block text-[11px] font-bold text-[#006F7A] mb-1"
-                            >
-                              Alasan Koreksi (Opsional • Audit Log)
-                            </label>
-                            <input
-                              id={`reason-${student.id}`}
-                              type="text"
-                              disabled={!editable}
-                              value={draft.correctionReason}
-                              onChange={(e) =>
-                                updateDraft(student, { correctionReason: e.target.value })
-                              }
-                              placeholder="Catat alasan jika mengubah status..."
-                              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[#0099A8]/30 bg-[#0099A8]/5 text-xs text-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-                            />
-                          </div>
-                        )}
-
                         {editable && (
-                          <div className="md:col-span-1 flex justify-end md:pt-5">
+                          <div className="shrink-0 flex justify-end">
                             <button
                               type="button"
                               disabled={isSaving}
                               onClick={() => handleSaveDetails(student)}
-                              className={`w-full md:w-auto min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
+                              className={`w-full lg:w-auto min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8] ${
                                 hasPendingChanges
                                   ? 'bg-[#006F7A] hover:bg-[#005B64] text-white'
                                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700'

@@ -115,7 +115,7 @@ WITH monthly_agg AS (
     JOIN public.academic_years ay ON ay.id = a.academic_year_id
     WHERE (
         current_user IN ('postgres', 'service_role', 'supabase_admin')
-        OR public.get_my_role() IN ('admin_it', 'admin_tu', 'manajemen', 'tim_kelas', 'keuangan')
+        OR public.get_my_role() IN ('admin_it', 'admin_tu', 'manajemen', 'tim_kelas', 'keuangan', 'orang_tua')
     )
     GROUP BY
         s.id, s.nis, s.nisn, s.full_name, s.gender,
