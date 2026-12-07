@@ -18,7 +18,7 @@ export function translateSupabaseError(error, fallback = 'Terjadi kendala saat m
     if (combined.includes('chk_attendances_time_order')) {
       return 'Jam pulang (check-out) tidak boleh lebih awal dari jam masuk (check-in).';
     }
-    return msg || 'Data tidak memenuhi aturan validasi database.';
+    return msg || 'Data tidak memenuhi aturan validasi sistem.';
   }
 
   // PostgreSQL insufficient_privilege / RLS violation
@@ -42,7 +42,7 @@ export function translateSupabaseError(error, fallback = 'Terjadi kendala saat m
     if (combined.includes('nisn')) return 'NISN tersebut sudah terdaftar pada siswa lain.';
     if (combined.includes('nis')) return 'NIS tersebut sudah terdaftar pada siswa lain.';
     if (combined.includes('nip')) return 'NIP tersebut sudah digunakan oleh akun lain.';
-    if (combined.includes('email')) return 'Email sekolah tersebut sudah terdaftar.';
+    if (combined.includes('email')) return 'Email tersebut sudah terdaftar.';
     if (combined.includes('uq_attendances_student_date')) {
       return 'Absensi siswa untuk tanggal ini sudah tercatat.';
     }

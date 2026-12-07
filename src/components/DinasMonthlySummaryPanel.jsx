@@ -1,18 +1,30 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, CalendarRange, CheckCircle2, FileSpreadsheet, Users } from 'lucide-react';
 import rekapDinasSummaries from '../data/rekapDinasSummaries.json';
 import { ACADEMIC_YEAR_OPTIONS, SEMESTER_OPTIONS } from '../constants/schoolConfig';
+import { useSchool } from '../context/SchoolContext';
 
 const MONTH_ORDER_ACADEMIC = [7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6];
 
 /**
- * Panel ringkasan rekap kehadiran bulanan resmi Dinas (2020–2027)
- * dari `monthly_attendance_summaries`, lengkap dengan filter Tahun Ajaran & Semester.
+ * Panel ringkasan rekap kehadiran bulanan resmi Dinas (2024–2027)
+ * lengkap dengan filter Tahun Ajaran & Semester.
  */
 export default function DinasMonthlySummaryPanel({ title = 'Rekap Kehadiran Bulanan Dinas (2024–2027)' }) {
+  const { activeAcademicYear } = useSchool();
   const [academicYear, setAcademicYear] = useState('2026-2027');
   const [semester, setSemester] = useState('1');
   const [selectedClassName, setSelectedClassName] = useState('semua');
+
+  useEffect(() => {
+    if (!activeAcademicYear?.name) return;
+    const normalized = String(activeAcademicYear.name).replace('/', '-');
+    if (ACADEMIC_YEAR_OPTIONS.includes(normalized)) {
+      setAcademicYear(normalized);
+      setSemester(String(activeAcademicYear.semester || 1));
+      setSelectedClassName('semua');
+    }
+  }, [activeAcademicYear?.id, activeAcademicYear?.name, activeAcademicYear?.semester]);
 
   const availableClasses = useMemo(() => {
     const names = new Set(

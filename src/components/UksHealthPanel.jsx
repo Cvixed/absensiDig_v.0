@@ -193,7 +193,7 @@ export default function UksHealthPanel({ selectedClass = 'semua', searchQuery = 
       {loading ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 flex flex-col items-center gap-2 text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin text-[#0099A8]" aria-hidden="true" />
-          <p className="text-sm font-semibold">Memuat ringkasan kesehatan siswa dari Supabase...</p>
+          <p className="text-sm font-semibold">Memuat ringkasan kesehatan siswa...</p>
         </div>
       ) : filteredSummaries.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">

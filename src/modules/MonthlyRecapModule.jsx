@@ -17,15 +17,51 @@ import { fetchMonthlyReport } from '../services/reportService';
 import { translateSupabaseError } from '../services/errorTranslator';
 import ClassSearchFilterBar from '../components/ClassSearchFilterBar';
 import DinasMonthlySummaryPanel from '../components/DinasMonthlySummaryPanel';
+import rekapDinasSummaries from '../data/rekapDinasSummaries.json';
+
+function getSemesterMonthOptions(activeAcademicYear) {
+  if (!activeAcademicYear?.name) return getRecentMonthOptions(6);
+  const m = /^(\d{4})[\/-](\d{4})$/.exec(String(activeAcademicYear.name).trim());
+  if (!m) return getRecentMonthOptions(6);
+  const startYear = Number(m[1]);
+  const endYear = Number(m[2]);
+  const sem = Number(activeAcademicYear.semester) === 2 ? 2 : 1;
+  const monthNums = sem === 1 ? [12, 11, 10, 9, 8, 7] : [6, 5, 4, 3, 2, 1];
+  const calYear = sem === 1 ? startYear : endYear;
+  return monthNums.map((mn) => {
+    const dt = new Date(calYear, mn - 1, 1);
+    return {
+      id: `${calYear}-${String(mn).padStart(2, '0')}`,
+      label: new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(dt)
+    };
+  });
+}
 
 /**
- * Modul Rekapitulasi Bulanan terhubung ke view `public.v_monthly_attendance_report`.
+ * Modul Rekapitulasi Bulanan terhubung ke `v_monthly_attendance_report` dan ringkasan bulanan Dinas.
  */
 export default function MonthlyRecapModule() {
-  const { classes, students, dataVersion, addToast } = useSchool();
-  const monthOptions = useMemo(() => getRecentMonthOptions(6), []);
+  const { classes, students, activeAcademicYear, dataVersion, addToast } = useSchool();
+  const monthOptions = useMemo(
+    () => getSemesterMonthOptions(activeAcademicYear),
+    [activeAcademicYear]
+  );
 
   const [selectedMonth, setSelectedMonth] = useState(monthOptions[0].id);
+
+  useEffect(() => {
+    if (monthOptions.length === 0) return;
+    if (!monthOptions.some((m) => m.id === selectedMonth)) {
+      const ayKey = activeAcademicYear?.name ? String(activeAcademicYear.name).replace('/', '-') : '';
+      const withDinas = monthOptions.find((m) => {
+        const mn = Number(m.id.split('-')[1]);
+        return rekapDinasSummaries.some(
+          (r) => r.academic_year === ayKey && r.month_number === mn
+        );
+      });
+      setSelectedMonth(withDinas?.id || monthOptions[0].id);
+    }
+  }, [monthOptions, selectedMonth, activeAcademicYear?.name]);
   const [selectedPhase, setSelectedPhase] = useState('semua');
   const [selectedClass, setSelectedClass] = useState('semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,6 +181,11 @@ export default function MonthlyRecapModule() {
     return { totalStudents, avgPct, totalLate, totalLateMinutes, totalSia, effectiveDays };
   }, [filteredData]);
 
+  const activeAyKey = activeAcademicYear?.name
+    ? String(activeAcademicYear.name).replace('/', '-')
+    : '2026-2027';
+  const selectedMonthNum = Number((selectedMonth || '').split('-')[1] || 0);
+
   const classChartData = useMemo(() => {
     const activeClasses =
       selectedClass !== 'semua'
@@ -155,21 +196,35 @@ export default function MonthlyRecapModule() {
 
     return activeClasses.map((cls) => {
       const list = filteredData.filter((s) => s.class_id === cls.id);
-      const pct =
-        list.length > 0
-          ? Math.round(
-              list.reduce((acc, s) => acc + Number(s.attendance_rate_pct || 0), 0) / list.length
-            )
-          : 0;
+      if (list.length > 0) {
+        const pct = Math.round(
+          list.reduce((acc, s) => acc + Number(s.attendance_rate_pct || 0), 0) / list.length
+        );
+        return {
+          id: cls.id,
+          className: cls.name,
+          phaseLabel: formatPhaseLabel(cls.phase),
+          count: list.length,
+          pct
+        };
+      }
+
+      // Fallback dari data ringkasan bulanan Dinas (.xlsx) untuk Tahun Ajaran & bulan terpilih
+      const dinasMatch = rekapDinasSummaries.find(
+        (d) =>
+          d.academic_year === activeAyKey &&
+          d.month_number === selectedMonthNum &&
+          String(d.class_name || '').toLowerCase() === String(cls.name || '').toLowerCase()
+      );
       return {
         id: cls.id,
         className: cls.name,
         phaseLabel: formatPhaseLabel(cls.phase),
-        count: list.length,
-        pct
+        count: dinasMatch ? Number(dinasMatch.student_count || 0) : 0,
+        pct: dinasMatch ? Math.round(Number(dinasMatch.attendance_percentage || 0)) : 0
       };
     });
-  }, [classes, filteredData, selectedPhase, selectedClass]);
+  }, [classes, filteredData, selectedPhase, selectedClass, activeAyKey, selectedMonthNum]);
 
   return (
     <div className="space-y-5">

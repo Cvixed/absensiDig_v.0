@@ -306,7 +306,7 @@ export default function WeeklyReportModule() {
       {loading ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-10 flex flex-col items-center gap-2 text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin text-[#0099A8]" aria-hidden="true" />
-          <p className="text-sm font-semibold">Memuat laporan mingguan dari Supabase...</p>
+          <p className="text-sm font-semibold">Memuat laporan mingguan...</p>
         </div>
       ) : enrichedRows.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">

@@ -75,6 +75,7 @@ export default function TeacherManagementModule() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const [studentLinkSearch, setStudentLinkSearch] = useState('');
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -201,11 +202,13 @@ export default function TeacherManagementModule() {
     if (!formData.full_name.trim()) nextErr.full_name = 'Nama lengkap wajib diisi.';
     if (!editingUser) {
       if (!formData.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
-        nextErr.email = 'Format email sekolah tidak valid.';
+        nextErr.email = 'Format email tidak valid.';
       }
       if (!formData.password || formData.password.length < 8) {
         nextErr.password = 'Kata sandi awal minimal 8 karakter.';
       }
+    } else if (formData.password && formData.password.length < 8) {
+      nextErr.password = 'Kata sandi baru minimal 8 karakter.';
     }
     setErrors(nextErr);
     return Object.keys(nextErr).length === 0;
@@ -218,7 +221,7 @@ export default function TeacherManagementModule() {
     setSaving(true);
     try {
       if (editingUser) {
-        await updateUserProfileAndAssignments(
+        const updateResult = await updateUserProfileAndAssignments(
           editingUser.id,
           {
             full_name: formData.full_name.trim(),
@@ -230,10 +233,17 @@ export default function TeacherManagementModule() {
           },
           {
             classIds: formData.class_ids,
-            studentIds: formData.student_ids
+            studentIds: formData.student_ids,
+            newPassword: formData.password || null,
+            userEmail: editingUser.email || null
           }
         );
-        addToast('success', 'Profil Akun Diperbarui', `${formData.full_name} berhasil diperbarui.`);
+        const pwdMsg = updateResult?.passwordUpdated
+          ? ' dan kata sandi baru telah disimpan.'
+          : updateResult?.passwordResetEmailSent
+          ? ' dan tautan atur ulang kata sandi telah dikirim ke email pengguna.'
+          : ' berhasil diperbarui.';
+        addToast('success', 'Profil Akun Diperbarui', `${formData.full_name}${pwdMsg}`);
       } else {
         await createUserViaEdgeFunction({
           email: formData.email.trim().toLowerCase(),
@@ -250,7 +260,7 @@ export default function TeacherManagementModule() {
         addToast(
           'success',
           'Akun Pengguna Baru Dibuat',
-          `${formData.full_name} telah didaftarkan ke Supabase Auth & Profiles.`
+          `${formData.full_name} telah didaftarkan ke sistem Sekolah Binekas.`
         );
       }
       closeModal();
@@ -420,7 +430,7 @@ export default function TeacherManagementModule() {
         {loading ? (
           <div className="p-10 flex flex-col items-center gap-2 text-slate-500">
             <Loader2 className="w-6 h-6 animate-spin text-[#0099A8]" aria-hidden="true" />
-            <p className="text-sm font-semibold">Memuat daftar akun pengguna dari Supabase...</p>
+            <p className="text-sm font-semibold">Memuat daftar akun pengguna...</p>
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="p-10 text-center space-y-2">
@@ -659,7 +669,7 @@ export default function TeacherManagementModule() {
                 <p className="text-xs text-slate-500 mt-0.5">
                   {editingUser
                     ? 'Perbarui peran, unit, serta penugasan kelas/anak.'
-                    : 'Membuat user di Supabase Auth + profil RBAC melalui Edge Function aman.'}
+                    : 'Membuat akun pengguna baru beserta hak akses peran sekolah.'}
                 </p>
               </div>
               <button
@@ -696,14 +706,14 @@ export default function TeacherManagementModule() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="u-email" className="block text-xs font-bold text-[#1E293B] mb-1">
-                      Email Sekolah *
+                      Email *
                     </label>
                     <input
                       id="u-email"
                       type="email"
                       value={formData.email}
                       onChange={(e) => setFormData((p) => ({ ...p, email: e.target.value }))}
-                      placeholder="nama@binekas.sch.id"
+                      placeholder="nama@email.com"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm"
                     />
                     {errors.email && (
@@ -725,6 +735,25 @@ export default function TeacherManagementModule() {
                       <p className="text-xs text-[#B91C1C] font-semibold mt-1">{errors.password}</p>
                     )}
                   </div>
+                </div>
+              )}
+
+              {editingUser && (
+                <div>
+                  <label htmlFor="u-new-pass" className="block text-xs font-bold text-[#1E293B] mb-1">
+                    Kata Sandi Baru (Opsional, min. 8 kar.)
+                  </label>
+                  <input
+                    id="u-new-pass"
+                    type="password"
+                    value={formData.password}
+                    onChange={(e) => setFormData((p) => ({ ...p, password: e.target.value }))}
+                    placeholder="Kosongkan jika tidak ingin mengubah kata sandi"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-sm"
+                  />
+                  {errors.password && (
+                    <p className="text-xs text-[#B91C1C] font-semibold mt-1">{errors.password}</p>
+                  )}
                 </div>
               )}
 
@@ -839,26 +868,69 @@ export default function TeacherManagementModule() {
 
               {/* Penautan Siswa jika orang_tua */}
               {formData.role === 'orang_tua' && students.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold text-[#1E293B]">Tautkan Siswa (Anak):</p>
-                  <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#F8FAFC]">
-                    {students.map((st) => {
-                      const checked = formData.student_ids.includes(st.id);
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => toggleSelection('student_ids', st.id)}
-                          className={`text-left px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                            checked
-                              ? 'bg-[#0099A8]/15 border-[#0099A8] text-[#006F7A]'
-                              : 'bg-white border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {st.full_name} ({st.classes?.name})
-                        </button>
-                      );
-                    })}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#1E293B]">
+                      Tautkan Siswa (Anak) — Terpilih: {formData.student_ids.length}
+                    </p>
+                    {studentLinkSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setStudentLinkSearch('')}
+                        className="text-[11px] font-bold text-[#006F7A] hover:underline cursor-pointer"
+                      >
+                        Reset Cari
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={studentLinkSearch}
+                      onChange={(e) => setStudentLinkSearch(e.target.value)}
+                      placeholder="Cari nama siswa, NIS, atau nama kelas..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs"
+                    />
+                  </div>
+                  <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#F8FAFC]">
+                    {(() => {
+                      const sq = studentLinkSearch.toLowerCase().trim();
+                      const filtered = sq
+                        ? students.filter(
+                            (st) =>
+                              (st.full_name || '').toLowerCase().includes(sq) ||
+                              (st.nis || '').toLowerCase().includes(sq) ||
+                              (st.classes?.name || '').toLowerCase().includes(sq)
+                          )
+                        : students;
+
+                      if (filtered.length === 0) {
+                        return (
+                          <p className="col-span-full text-center text-xs text-slate-400 py-4">
+                            Tidak ada siswa yang cocok dengan "{studentLinkSearch}".
+                          </p>
+                        );
+                      }
+
+                      return filtered.map((st) => {
+                        const checked = formData.student_ids.includes(st.id);
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => toggleSelection('student_ids', st.id)}
+                            className={`text-left px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                              checked
+                                ? 'bg-[#0099A8]/15 border-[#0099A8] text-[#006F7A]'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {st.full_name} ({st.classes?.name})
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               )}

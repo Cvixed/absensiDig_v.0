@@ -122,7 +122,31 @@ export function SchoolProvider({ children }) {
     refreshMasterData();
   }, [refreshMasterData]);
 
-  // Memuat absensi harian pada `selectedDate` (kecuali UKS yang fokus ke v_student_health_summary)
+  // Sinkronkan tanggal absensi saat user mengganti Tahun Ajaran / Semester di header
+  const handleChangeSelectedAcademicYear = useCallback(
+    (nextYearId) => {
+      setSelectedAcademicYearId(nextYearId);
+      const nextAy = academicYears.find((y) => y.id === nextYearId);
+      if (!nextAy) return;
+      setActiveAcademicYear(nextAy);
+
+      const start = nextAy.start_date;
+      const end = nextAy.end_date;
+      if (start && end) {
+        const today = getTodayIsoJakarta();
+        if (today >= start && today <= end) {
+          setSelectedDate(today);
+        } else if (today > end) {
+          setSelectedDate(end);
+        } else {
+          setSelectedDate(start);
+        }
+      }
+    },
+    [academicYears]
+  );
+
+  // Memuat absensi harian pada `selectedDate` dan `activeAcademicYear?.id`
   const refreshDailyAttendance = useCallback(async () => {
     if (!profile?.id || profile.role === 'uks') {
       setDailyRows([]);
@@ -130,14 +154,17 @@ export function SchoolProvider({ children }) {
     }
     setDailyLoading(true);
     try {
-      const rows = await fetchDailyAttendance({ date: selectedDate });
+      const rows = await fetchDailyAttendance({
+        date: selectedDate,
+        academicYearId: activeAcademicYear?.id || null
+      });
       setDailyRows(rows);
     } catch (err) {
       addToast('error', 'Gagal Memuat Presensi Harian', translateSupabaseError(err));
     } finally {
       setDailyLoading(false);
     }
-  }, [profile?.id, profile?.role, selectedDate, addToast]);
+  }, [profile?.id, profile?.role, selectedDate, activeAcademicYear?.id, addToast]);
 
   useEffect(() => {
     refreshDailyAttendance();
@@ -375,7 +402,7 @@ export function SchoolProvider({ children }) {
         addToast(
           'success',
           'Impor Absensi CSV Berhasil',
-          `${records.length} catatan kehadiran tersimpan ke Supabase dan memperbarui seluruh laporan.`
+          `${records.length} catatan kehadiran tersimpan ke sistem dan memperbarui seluruh laporan.`
         );
         return true;
       } catch (err) {
@@ -396,7 +423,7 @@ export function SchoolProvider({ children }) {
         addToast(
           'success',
           'Siswa Berhasil Ditambahkan',
-          `${created.full_name} (NIS: ${created.nis}) telah tersimpan ke database.`
+          `${created.full_name} (NIS: ${created.nis}) telah tersimpan ke sistem.`
         );
         return { ok: true, data: created };
       } catch (err) {
@@ -537,7 +564,7 @@ export function SchoolProvider({ children }) {
     setSelectedDate,
     academicYears,
     selectedAcademicYearId,
-    setSelectedAcademicYearId,
+    setSelectedAcademicYearId: handleChangeSelectedAcademicYear,
     activeAcademicYear,
     classes,
     students,
