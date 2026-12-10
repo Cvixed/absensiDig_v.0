@@ -1109,7 +1109,7 @@ export default function RaportModule() {
         </div>
       )}
 
-      {!isParentOnly && (
+      {profile?.role === 'admin_it' && (
         <DinasMonthlySummaryPanel title="Ringkasan Kehadiran Bulanan Dinas per Tahun Ajaran & Semester" />
       )}
     </div>

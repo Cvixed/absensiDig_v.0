@@ -41,7 +41,8 @@ function getSemesterMonthOptions(activeAcademicYear) {
  * Modul Rekapitulasi Bulanan terhubung ke `v_monthly_attendance_report` dan ringkasan bulanan Dinas.
  */
 export default function MonthlyRecapModule() {
-  const { classes, students, activeAcademicYear, dataVersion, addToast } = useSchool();
+  const { profile, classes, students, activeAcademicYear, dataVersion, addToast } = useSchool();
+  const isItAdmin = profile?.role === 'admin_it';
   const monthOptions = useMemo(
     () => getSemesterMonthOptions(activeAcademicYear),
     [activeAcademicYear]
@@ -53,15 +54,17 @@ export default function MonthlyRecapModule() {
     if (monthOptions.length === 0) return;
     if (!monthOptions.some((m) => m.id === selectedMonth)) {
       const ayKey = activeAcademicYear?.name ? String(activeAcademicYear.name).replace('/', '-') : '';
-      const withDinas = monthOptions.find((m) => {
-        const mn = Number(m.id.split('-')[1]);
-        return rekapDinasSummaries.some(
-          (r) => r.academic_year === ayKey && r.month_number === mn
-        );
-      });
+      const withDinas = isItAdmin
+        ? monthOptions.find((m) => {
+            const mn = Number(m.id.split('-')[1]);
+            return rekapDinasSummaries.some(
+              (r) => r.academic_year === ayKey && r.month_number === mn
+            );
+          })
+        : null;
       setSelectedMonth(withDinas?.id || monthOptions[0].id);
     }
-  }, [monthOptions, selectedMonth, activeAcademicYear?.name]);
+  }, [monthOptions, selectedMonth, activeAcademicYear?.name, isItAdmin]);
   const [selectedPhase, setSelectedPhase] = useState('semua');
   const [selectedClass, setSelectedClass] = useState('semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -209,13 +212,15 @@ export default function MonthlyRecapModule() {
         };
       }
 
-      // Fallback dari data ringkasan bulanan Dinas (.xlsx) untuk Tahun Ajaran & bulan terpilih
-      const dinasMatch = rekapDinasSummaries.find(
-        (d) =>
-          d.academic_year === activeAyKey &&
-          d.month_number === selectedMonthNum &&
-          String(d.class_name || '').toLowerCase() === String(cls.name || '').toLowerCase()
-      );
+      // Fallback dari data ringkasan bulanan Dinas (.xlsx) khusus Tim IT untuk Tahun Ajaran & bulan terpilih
+      const dinasMatch = isItAdmin
+        ? rekapDinasSummaries.find(
+            (d) =>
+              d.academic_year === activeAyKey &&
+              d.month_number === selectedMonthNum &&
+              String(d.class_name || '').toLowerCase() === String(cls.name || '').toLowerCase()
+          )
+        : null;
       return {
         id: cls.id,
         className: cls.name,
@@ -224,7 +229,7 @@ export default function MonthlyRecapModule() {
         pct: dinasMatch ? Math.round(Number(dinasMatch.attendance_percentage || 0)) : 0
       };
     });
-  }, [classes, filteredData, selectedPhase, selectedClass, activeAyKey, selectedMonthNum]);
+  }, [classes, filteredData, selectedPhase, selectedClass, activeAyKey, selectedMonthNum, isItAdmin]);
 
   return (
     <div className="space-y-5">
@@ -590,7 +595,9 @@ export default function MonthlyRecapModule() {
         )}
       </div>
 
-      <DinasMonthlySummaryPanel title="Rekap Kehadiran Bulanan Dinas (2024–2027)" />
+      {isItAdmin && (
+        <DinasMonthlySummaryPanel title="Rekap Kehadiran Bulanan Dinas (2024–2027)" />
+      )}
     </div>
   );
 }

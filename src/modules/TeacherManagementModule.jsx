@@ -261,16 +261,22 @@ export default function TeacherManagementModule() {
           {
             classIds: formData.class_ids,
             studentIds: formData.student_ids,
-            newPassword: formData.password || null,
-            userEmail: editingUser.email || null
+            newPassword: formData.password || null
           }
         );
-        const pwdMsg = updateResult?.passwordUpdated
-          ? ' dan kata sandi baru telah disimpan.'
-          : updateResult?.passwordResetEmailSent
-          ? ' dan tautan atur ulang kata sandi telah dikirim ke email pengguna.'
-          : ' berhasil diperbarui.';
-        addToast('success', 'Profil Akun Diperbarui', `${formData.full_name}${pwdMsg}`);
+        if (updateResult?.passwordUpdateRequiresBackend) {
+          addToast(
+            'warning',
+            'Profil & Peran Disimpan • Kata Sandi Belum Berubah',
+            `Data ${formData.full_name} berhasil diperbarui, tetapi pengubahan kata sandi akun lain langsung memerlukan migrasi SQL 0010_admin_update_user_credentials.sql (atau Edge Function admin-update-user) di Supabase.`,
+            { duration: 11000 }
+          );
+        } else {
+          const pwdMsg = updateResult?.passwordUpdated
+            ? ' dan kata sandi baru telah disimpan.'
+            : ' berhasil diperbarui.';
+          addToast('success', 'Profil Akun Diperbarui', `${formData.full_name}${pwdMsg}`);
+        }
       } else {
         const createRes = await createUserViaEdgeFunction({
           email: formData.email.trim().toLowerCase(),
@@ -551,26 +557,26 @@ export default function TeacherManagementModule() {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 min-w-[200px]">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${roleMeta.badgeClass}`}
+                            className={`inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-bold border leading-none ${roleMeta.badgeClass}`}
                           >
                             {roleMeta.label}
                           </span>
                           {(u.classAssignments || []).map((ca) => (
                             <span
                               key={ca.id}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#29ABE2]/15 text-[#0369A1]"
+                              className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-bold leading-none bg-[#29ABE2]/15 text-[#0369A1]"
                             >
-                              <GraduationCap className="w-3 h-3" aria-hidden="true" />
-                              {ca.classes?.name}
+                              <GraduationCap className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>{ca.classes?.name}</span>
                             </span>
                           ))}
                           {(u.childLinks || []).map((cl) => (
                             <span
                               key={cl.id}
-                              className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700"
+                              className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-semibold leading-snug bg-slate-100 text-slate-700"
                             >
                               Wali: {cl.students?.full_name}
                             </span>
@@ -580,7 +586,7 @@ export default function TeacherManagementModule() {
 
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                          className={`inline-flex items-center whitespace-nowrap gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border leading-none ${
                             u.is_active
                               ? 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35'
                               : 'bg-[#E31E24]/12 text-[#B91C1C] border-[#E31E24]/30'
@@ -861,7 +867,7 @@ export default function TeacherManagementModule() {
                         return {
                           ...p,
                           role: nextRole,
-                          unit: !editingUser && isDefaultUnit ? (DEFAULT_UNIT_BY_ROLE[nextRole] || '') : p.unit
+                          unit: isDefaultUnit ? (DEFAULT_UNIT_BY_ROLE[nextRole] || '') : p.unit
                         };
                       });
                     }}

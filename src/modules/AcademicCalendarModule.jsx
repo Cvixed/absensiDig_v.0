@@ -12,7 +12,8 @@ import {
   ShieldCheck,
   Eye,
   CalendarX2,
-  Sparkles
+  Sparkles,
+  RefreshCw
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import {
@@ -21,6 +22,7 @@ import {
   formatPhaseLabel,
   getCalendarEventMeta
 } from '../constants/schoolConfig';
+import { getNationalHolidaysForMonth } from '../constants/nationalHolidays';
 import { formatDateIndo, formatShortDateIndo, getTodayJakartaIso } from '../utils/formatters';
 
 const WEEKDAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
@@ -68,10 +70,12 @@ export default function AcademicCalendarModule() {
     currentRole,
     activeAcademicYear,
     calendarEvents,
+    unsyncedNationalCount,
     masterLoading,
     handleCreateCalendarEvent,
     handleUpdateCalendarEvent,
-    handleDeleteCalendarEvent
+    handleDeleteCalendarEvent,
+    handleSyncNationalHolidays
   } = useSchool();
 
   const canManage = Boolean(currentRole?.canManageCalendar);
@@ -95,6 +99,7 @@ export default function AcademicCalendarModule() {
   // Modal konfirmasi hapus (khusus admin_it)
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [syncingNational, setSyncingNational] = useState(false);
 
   useEffect(() => {
     if (!modalOpen && !deleteTarget) return undefined;
@@ -120,15 +125,33 @@ export default function AcademicCalendarModule() {
     [monthCursor]
   );
 
+  const integratedEvents = useMemo(() => {
+    const base = [...(calendarEvents || [])];
+    const monthNational = getNationalHolidaysForMonth(activeYearMonth);
+    monthNational.forEach((nat) => {
+      const existsOnDate = base.some(
+        (ev) =>
+          ev.event_date === nat.event_date &&
+          (String(ev.title || '').trim().toLowerCase() === String(nat.title || '').trim().toLowerCase() ||
+            ev.event_type === 'libur_nasional' ||
+            ev.event_type === 'cuti_bersama')
+      );
+      if (!existsOnDate) {
+        base.push(nat);
+      }
+    });
+    return base.sort((a, b) => String(a.event_date).localeCompare(String(b.event_date)));
+  }, [calendarEvents, activeYearMonth]);
+
   const eventsByDate = useMemo(() => {
     const map = new Map();
-    (calendarEvents || []).forEach((ev) => {
+    integratedEvents.forEach((ev) => {
       const list = map.get(ev.event_date) || [];
       list.push(ev);
       map.set(ev.event_date, list);
     });
     return map;
-  }, [calendarEvents]);
+  }, [integratedEvents]);
 
   const monthStats = useMemo(() => {
     let weekdays = 0;
@@ -144,13 +167,13 @@ export default function AcademicCalendarModule() {
       }
     });
 
-    (calendarEvents || []).forEach((ev) => {
+    integratedEvents.forEach((ev) => {
       if (ev.event_date?.startsWith(activeYearMonth) && ev.is_school_day) {
         specialDayCount += 1;
       }
     });
 
-    const monthHolidayEvents = (calendarEvents || []).filter(
+    const monthHolidayEvents = integratedEvents.filter(
       (ev) => ev.event_date?.startsWith(activeYearMonth) && ev.is_school_day === false
     ).length;
 
@@ -160,10 +183,10 @@ export default function AcademicCalendarModule() {
       specialDays: specialDayCount,
       totalYearEvents: (calendarEvents || []).length
     };
-  }, [gridCells, eventsByDate, calendarEvents, activeYearMonth]);
+  }, [gridCells, eventsByDate, integratedEvents, calendarEvents, activeYearMonth]);
 
   const visibleEvents = useMemo(() => {
-    return (calendarEvents || [])
+    return integratedEvents
       .filter((ev) => {
         if (selectedDateIso && ev.event_date !== selectedDateIso) return false;
         if (!selectedDateIso && listScope === 'bulan' && !ev.event_date?.startsWith(activeYearMonth)) {
@@ -173,7 +196,7 @@ export default function AcademicCalendarModule() {
         return true;
       })
       .sort((a, b) => a.event_date.localeCompare(b.event_date));
-  }, [calendarEvents, selectedDateIso, listScope, activeYearMonth, typeFilter]);
+  }, [integratedEvents, selectedDateIso, listScope, activeYearMonth, typeFilter]);
 
   const shiftMonth = (delta) => {
     setSelectedDateIso('');
@@ -240,7 +263,8 @@ export default function AcademicCalendarModule() {
       appliesToPhase: formData.appliesToPhase || null
     };
 
-    const res = editingEvent
+    const isSavedInDb = Boolean(editingEvent && !editingEvent.isNationalBuiltin);
+    const res = isSavedInDb
       ? await handleUpdateCalendarEvent(editingEvent.id, payload)
       : await handleCreateCalendarEvent(payload);
 
@@ -267,6 +291,13 @@ export default function AcademicCalendarModule() {
     }
   };
 
+  const handleSyncNational = async () => {
+    if (!canManage || syncingNational) return;
+    setSyncingNational(true);
+    await handleSyncNationalHolidays();
+    setSyncingNational(false);
+  };
+
   return (
     <div className="space-y-5">
       {/* Header Kalender Akademik */}
@@ -291,14 +322,31 @@ export default function AcademicCalendarModule() {
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {canManage ? (
-            <button
-              type="button"
-              onClick={() => openCreateModal()}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006F7A] hover:bg-[#005B64] text-white text-xs sm:text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Tambah Acara / Libur</span>
-            </button>
+            <>
+              {unsyncedNationalCount > 0 && (
+                <button
+                  type="button"
+                  disabled={syncingNational}
+                  onClick={handleSyncNational}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-[#0099A8]/35 bg-[#0099A8]/10 hover:bg-[#0099A8]/18 disabled:opacity-60 text-[#006F7A] text-xs sm:text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+                >
+                  {syncingNational ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  <span>Sinkronkan Libur Nasional ({unsyncedNationalCount})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openCreateModal()}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#006F7A] hover:bg-[#005B64] text-white text-xs sm:text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0099A8]"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Tambah Acara / Libur</span>
+              </button>
+            </>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600">
               <Eye className="w-3.5 h-3.5 text-[#0099A8]" aria-hidden="true" />
@@ -608,26 +656,28 @@ export default function AcademicCalendarModule() {
                           >
                             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(ev)}
-                            aria-label={`Hapus ${ev.title}`}
-                            className="p-2 rounded-xl border border-slate-200 bg-white hover:border-[#E31E24] text-slate-600 hover:text-[#B91C1C] cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
+                          {!ev.isNationalBuiltin && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(ev)}
+                              aria-label={`Hapus ${ev.title}`}
+                              className="p-2 rounded-xl border border-slate-200 bg-white hover:border-[#E31E24] text-slate-600 hover:text-[#B91C1C] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${typeMeta.badgeClass}`}
+                        className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-lg text-[10px] font-bold border ${typeMeta.badgeClass}`}
                       >
                         {typeMeta.label}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
                           ev.is_school_day
                             ? 'bg-[#76BC21]/15 text-[#3F6B0B] border-[#76BC21]/35'
                             : 'bg-[#E31E24]/12 text-[#B91C1C] border-[#E31E24]/30'
@@ -635,11 +685,16 @@ export default function AcademicCalendarModule() {
                       >
                         {ev.is_school_day ? 'Hari Sekolah Efektif' : 'Libur (Non-Efektif)'}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                      <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
                         {ev.applies_to_phase
                           ? formatPhaseLabel(ev.applies_to_phase)
                           : 'Seluruh Sekolah'}
                       </span>
+                      {ev.isNationalBuiltin && (
+                        <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[#0099A8]/10 text-[#006F7A] border border-[#0099A8]/25">
+                          Kalender Nasional
+                        </span>
+                      )}
                     </div>
 
                     {ev.description && (

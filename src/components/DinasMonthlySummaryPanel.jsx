@@ -11,7 +11,8 @@ const MONTH_ORDER_ACADEMIC = [7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6];
  * lengkap dengan filter Tahun Ajaran & Semester.
  */
 export default function DinasMonthlySummaryPanel({ title = 'Rekap Kehadiran Bulanan Dinas (2024–2027)' }) {
-  const { activeAcademicYear } = useSchool();
+  const { profile, activeAcademicYear } = useSchool();
+  const isItAdmin = profile?.role === 'admin_it';
   const [academicYear, setAcademicYear] = useState('2026-2027');
   const [semester, setSemester] = useState('1');
   const [selectedClassName, setSelectedClassName] = useState('semua');
@@ -113,6 +114,10 @@ export default function DinasMonthlySummaryPanel({ title = 'Rekap Kehadiran Bula
     setAcademicYear(nextYear);
     setSelectedClassName('semua');
   };
+
+  if (!isItAdmin) {
+    return null;
+  }
 
   return (
     <section className="no-print bg-white rounded-2xl border border-slate-200 overflow-hidden space-y-5 p-5 sm:p-6">

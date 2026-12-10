@@ -1,5 +1,9 @@
 import { requireSupabase } from '../lib/supabaseClient';
 import { translateSupabaseError } from './errorTranslator';
+import {
+  INDONESIA_NATIONAL_HOLIDAYS,
+  findUnsyncedNationalHolidays
+} from '../constants/nationalHolidays';
 
 /**
  * Mengambil Tahun Ajaran & Semester yang sedang aktif (is_active = true).
@@ -173,18 +177,82 @@ export async function fetchAcademicCalendar(academicYearId = null) {
 }
 
 /**
- * Mengecek apakah tanggal tertentu adalah hari libur sekolah berdasarkan academic_calendar.
+ * Mengecek apakah tanggal tertentu adalah hari libur sekolah berdasarkan academic_calendar
+ * maupun Hari Libur Nasional / Cuti Bersama Indonesia (SKB 3 Menteri).
  */
 export function findHolidayForDate(calendarEvents = [], dateIso, phase = null) {
-  if (!dateIso || !Array.isArray(calendarEvents)) return null;
-  return (
-    calendarEvents.find(
+  if (!dateIso) return null;
+  if (Array.isArray(calendarEvents)) {
+    const found = calendarEvents.find(
       (ev) =>
         ev.event_date === dateIso &&
         ev.is_school_day === false &&
         (!ev.applies_to_phase || !phase || ev.applies_to_phase === phase)
-    ) || null
-  );
+    );
+    if (found) return found;
+  }
+
+  const nationalMatch = INDONESIA_NATIONAL_HOLIDAYS.find((nh) => nh.event_date === dateIso);
+  if (nationalMatch) {
+    return {
+      id: `national-${nationalMatch.event_date}-${nationalMatch.event_type}`,
+      event_date: nationalMatch.event_date,
+      title: nationalMatch.title,
+      description: nationalMatch.description,
+      event_type: nationalMatch.event_type,
+      is_school_day: false,
+      applies_to_phase: null,
+      isNationalBuiltin: true
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Menyinkronkan daftar Hari Libur Nasional & Cuti Bersama Indonesia pada Tahun Ajaran aktif
+ * ke `public.academic_calendar` agar trigger dan laporan database juga ikut terbarui (khusus `admin_it`).
+ */
+export async function syncNationalHolidaysToAcademicYear(academicYear, existingDbEvents = []) {
+  const supabase = requireSupabase();
+  if (!academicYear?.id) {
+    throw new Error('Tahun ajaran aktif belum dipilih.');
+  }
+
+  const missing = findUnsyncedNationalHolidays(existingDbEvents, academicYear);
+  if (missing.length === 0) {
+    return { insertedCount: 0 };
+  }
+
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+
+  const payload = missing.map((item) => ({
+    academic_year_id: academicYear.id,
+    event_date: item.event_date,
+    title: item.title,
+    description: item.description || null,
+    event_type: item.event_type || 'libur_nasional',
+    is_school_day: false,
+    applies_to_phase: null,
+    created_by: user?.id || null
+  }));
+
+  const { error } = await supabase
+    .from('academic_calendar')
+    .upsert(payload, {
+      onConflict: 'academic_year_id,event_date,title',
+      ignoreDuplicates: true
+    });
+
+  if (error) {
+    throw new Error(
+      translateSupabaseError(error, 'Gagal menyinkronkan hari libur nasional ke kalender database.')
+    );
+  }
+
+  return { insertedCount: payload.length };
 }
 
 /**

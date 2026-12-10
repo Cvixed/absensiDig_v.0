@@ -3,6 +3,20 @@ import { translateSupabaseError, isEdgeFunctionUnavailable } from './errorTransl
 import { normalizeWhatsAppPhone } from '../utils/whatsapp';
 
 /**
+ * Menentukan apakah error berasal dari fungsi RPC PostgreSQL yang belum di-deploy.
+ */
+function isMissingRpcFunction(error) {
+  if (!error) return false;
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    error?.code === '42883' ||
+    error?.code === 'PGRST202' ||
+    msg.includes('could not find the function') ||
+    msg.includes('does not exist')
+  );
+}
+
+/**
  * Mengambil seluruh daftar akun pengguna (`public.profiles`) beserta
  * penugasan kelas (`class_teachers`) dan relasi anak (`student_parents`) untuk `admin_it`.
  */
@@ -140,7 +154,7 @@ export async function createUserViaEdgeFunction(payload) {
     { classIds, studentIds }
   );
 
-  // Jika migrasi RPC 0008 sudah diterapkan, konfirmasi email & sinkronkan role di auth.users
+  // Jika migrasi RPC 0008 atau 0010 sudah diterapkan, konfirmasi email & sinkronkan role di auth.users
   let rpcConfirmed = false;
   try {
     const { data: rpcRes, error: rpcErr } = await supabase.rpc('admin_confirm_and_sync_user', {
@@ -149,6 +163,14 @@ export async function createUserViaEdgeFunction(payload) {
     });
     if (!rpcErr && rpcRes?.ok) {
       rpcConfirmed = true;
+    } else if (rpcErr && isMissingRpcFunction(rpcErr)) {
+      const { data: credRes, error: credErr } = await supabase.rpc('admin_update_user_credentials', {
+        p_user_id: createdUser.id,
+        p_role: profilePayload.role
+      });
+      if (!credErr && credRes?.ok) {
+        rpcConfirmed = true;
+      }
     }
   } catch {
     rpcConfirmed = false;
@@ -172,10 +194,15 @@ export async function createUserViaEdgeFunction(payload) {
 export async function updateUserProfileAndAssignments(
   profileId,
   profilePatch,
-  { classIds = null, studentIds = null, newPassword = null, userEmail = null } = {}
+  { classIds = null, studentIds = null, newPassword = null } = {}
 ) {
   const supabase = requireSupabase();
   const cleanPhone = normalizeWhatsAppPhone(profilePatch.phone);
+  const cleanPassword = newPassword ? String(newPassword) : '';
+
+  if (cleanPassword && cleanPassword.length < 8) {
+    throw new Error('Kata sandi baru minimal 8 karakter.');
+  }
 
   const { data: updatedProfile, error: profileErr } = await supabase
     .from('profiles')
@@ -242,73 +269,96 @@ export async function updateUserProfileAndAssignments(
   }
 
   let passwordUpdated = false;
-  let passwordResetEmailSent = false;
+  let passwordUpdateRequiresBackend = false;
 
-  // Sinkronkan role (dan password bila diisi) ke auth.users via Edge Function atau RPC bila tersedia
+  // 1. Sinkronkan role & password ke auth.users via Edge Function `admin-update-user`
   let edgeUpdated = false;
   try {
     const body = { user_id: profileId, role: profilePatch.role };
-    if (newPassword && String(newPassword).length >= 8) {
-      body.password = String(newPassword);
+    if (cleanPassword) {
+      body.password = cleanPassword;
     }
     const { data: fnData, error: fnErr } = await supabase.functions.invoke('admin-update-user', {
       body
     });
     if (!fnErr && fnData?.ok !== false) {
       edgeUpdated = true;
-      if (body.password) passwordUpdated = true;
-    } else if (fnErr && !isEdgeFunctionUnavailable(fnErr) && body.password) {
+      if (cleanPassword) passwordUpdated = true;
+    } else if (fnData?.ok === false && fnData?.error) {
+      throw new Error(fnData.error);
+    } else if (fnErr && !isEdgeFunctionUnavailable(fnErr) && cleanPassword) {
       throw new Error(translateSupabaseError(fnErr, 'Gagal memperbarui akun pengguna.'));
     }
   } catch (err) {
-    if (!isEdgeFunctionUnavailable(err) && newPassword) {
+    if (!isEdgeFunctionUnavailable(err) && cleanPassword) {
       throw err;
     }
     edgeUpdated = false;
   }
 
+  // 2. Fallback RPC `admin_update_user_credentials` (0010) agar role & password tersimpan langsung di auth.users
   if (!edgeUpdated) {
+    let rpcCredentialsSynced = false;
     try {
-      await supabase.rpc('admin_confirm_and_sync_user', {
-        p_user_id: profileId,
-        p_role: profilePatch.role
-      });
-    } catch {
-      // Abaikan jika RPC 0008 belum diterapkan
+      const { data: credData, error: credErr } = await supabase.rpc(
+        'admin_update_user_credentials',
+        {
+          p_user_id: profileId,
+          p_role: profilePatch.role,
+          p_password: cleanPassword || null
+        }
+      );
+      if (!credErr && credData?.ok) {
+        rpcCredentialsSynced = true;
+        if (cleanPassword && credData.password_updated) {
+          passwordUpdated = true;
+        }
+      } else if (credData?.ok === false && credData?.error) {
+        throw new Error(credData.error);
+      } else if (credErr && !isMissingRpcFunction(credErr)) {
+        throw new Error(translateSupabaseError(credErr, 'Gagal memperbarui kredensial akun pengguna.'));
+      }
+    } catch (credEx) {
+      if (!isMissingRpcFunction(credEx)) {
+        throw credEx;
+      }
+    }
+
+    if (!rpcCredentialsSynced) {
+      try {
+        await supabase.rpc('admin_confirm_and_sync_user', {
+          p_user_id: profileId,
+          p_role: profilePatch.role
+        });
+      } catch {
+        // Abaikan jika RPC 0008 juga belum diterapkan
+      }
     }
   }
 
-  if (newPassword && String(newPassword).length >= 8 && !passwordUpdated) {
+  // 3. Jika kata sandi diisi namun belum terbarui di auth.users
+  if (cleanPassword && !passwordUpdated) {
     const {
       data: { user: currentAuthUser }
     } = await supabase.auth.getUser();
 
     if (currentAuthUser?.id === profileId) {
       const { error: pwdErr } = await supabase.auth.updateUser({
-        password: String(newPassword)
+        password: cleanPassword
       });
       if (pwdErr) {
         throw new Error(translateSupabaseError(pwdErr, 'Gagal memperbarui kata sandi Anda.'));
       }
       passwordUpdated = true;
-    } else if (!edgeUpdated && userEmail) {
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(userEmail);
-      if (resetErr) {
-        throw new Error(
-          translateSupabaseError(
-            resetErr,
-            'Profil disimpan, namun gagal mengirim tautan atur ulang kata sandi.'
-          )
-        );
-      }
-      passwordResetEmailSent = true;
+    } else {
+      passwordUpdateRequiresBackend = true;
     }
   }
 
   return {
     ...updatedProfile,
     passwordUpdated,
-    passwordResetEmailSent
+    passwordUpdateRequiresBackend
   };
 }
 
@@ -398,25 +448,11 @@ export async function deleteUserAccount(profileId) {
       throw new Error(rpcData.error);
     }
 
-    if (rpcErr) {
-      const rpcMsg = String(rpcErr.message || '').toLowerCase();
-      const isMissingRpc =
-        rpcErr.code === '42883' ||
-        rpcErr.code === 'PGRST202' ||
-        rpcMsg.includes('could not find the function') ||
-        rpcMsg.includes('does not exist');
-      if (!isMissingRpc) {
-        throw new Error(translateSupabaseError(rpcErr, 'Gagal menghapus akun pengguna.'));
-      }
+    if (rpcErr && !isMissingRpcFunction(rpcErr)) {
+      throw new Error(translateSupabaseError(rpcErr, 'Gagal menghapus akun pengguna.'));
     }
   } catch (rpcException) {
-    const exMsg = String(rpcException?.message || '').toLowerCase();
-    const isMissingRpc =
-      rpcException?.code === '42883' ||
-      rpcException?.code === 'PGRST202' ||
-      exMsg.includes('could not find the function') ||
-      exMsg.includes('does not exist');
-    if (!isMissingRpc) {
+    if (!isMissingRpcFunction(rpcException)) {
       throw rpcException;
     }
   }

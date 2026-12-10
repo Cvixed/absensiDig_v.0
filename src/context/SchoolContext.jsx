@@ -15,8 +15,13 @@ import {
   bulkUpdateClassSchedules,
   createCalendarEvent,
   updateCalendarEvent,
-  deleteCalendarEvent
+  deleteCalendarEvent,
+  syncNationalHolidaysToAcademicYear
 } from '../services/masterDataService';
+import {
+  mergeCalendarWithNationalHolidays,
+  findUnsyncedNationalHolidays
+} from '../constants/nationalHolidays';
 import {
   fetchDailyAttendance,
   saveSingleAttendance,
@@ -47,7 +52,7 @@ export function SchoolProvider({ children }) {
   const [activeAcademicYear, setActiveAcademicYear] = useState(null);
   const [classes, setClasses] = useState([]);
   const [students, setStudents] = useState([]);
-  const [calendarEvents, setCalendarEvents] = useState([]);
+  const [rawCalendarEvents, setRawCalendarEvents] = useState([]);
   const [masterLoading, setMasterLoading] = useState(false);
 
   // Absensi harian untuk `selectedDate`
@@ -98,7 +103,7 @@ export function SchoolProvider({ children }) {
       setActiveAcademicYear(null);
       setClasses([]);
       setStudents([]);
-      setCalendarEvents([]);
+      setRawCalendarEvents([]);
       return;
     }
 
@@ -125,7 +130,7 @@ export function SchoolProvider({ children }) {
 
       setClasses(clsList);
       setStudents(studentList);
-      setCalendarEvents(calList);
+      setRawCalendarEvents(calList);
     } catch (err) {
       addToast('error', 'Gagal Memuat Master Data', translateSupabaseError(err));
     } finally {
@@ -192,6 +197,16 @@ export function SchoolProvider({ children }) {
     });
     return map;
   }, [dailyRows]);
+
+  const calendarEvents = useMemo(
+    () => mergeCalendarWithNationalHolidays(rawCalendarEvents, activeAcademicYear),
+    [rawCalendarEvents, activeAcademicYear]
+  );
+
+  const unsyncedNationalCount = useMemo(
+    () => findUnsyncedNationalHolidays(rawCalendarEvents, activeAcademicYear).length,
+    [rawCalendarEvents, activeAcademicYear]
+  );
 
   const activeHoliday = useMemo(
     () => findHolidayForDate(calendarEvents, selectedDate),
@@ -658,6 +673,37 @@ export function SchoolProvider({ children }) {
     [roleConfig.canManageCalendar, refreshMasterData, bumpDataVersion, addToast]
   );
 
+  const handleSyncNationalHolidays = useCallback(async () => {
+    if (!roleConfig.canManageCalendar) {
+      const msg = 'Hanya peran Tim IT yang berwenang menyinkronkan libur nasional ke database.';
+      addToast('error', 'Akses Ditolak', msg);
+      return { ok: false, error: msg };
+    }
+    try {
+      const res = await syncNationalHolidaysToAcademicYear(activeAcademicYear, rawCalendarEvents);
+      await refreshMasterData();
+      bumpDataVersion();
+      if (res.insertedCount > 0) {
+        addToast(
+          'success',
+          'Libur Nasional Tersinkron',
+          `${res.insertedCount} hari libur nasional & cuti bersama berhasil disimpan ke database kalender akademik.`
+        );
+      } else {
+        addToast(
+          'info',
+          'Kalender Sudah Sinkron',
+          'Seluruh libur nasional pada tahun ajaran aktif sudah tersimpan di database.'
+        );
+      }
+      return { ok: true, ...res };
+    } catch (err) {
+      const msg = translateSupabaseError(err, 'Gagal menyinkronkan libur nasional.');
+      addToast('error', 'Gagal Sinkronisasi', msg);
+      return { ok: false, error: msg };
+    }
+  }, [roleConfig.canManageCalendar, activeAcademicYear, rawCalendarEvents, refreshMasterData, bumpDataVersion, addToast]);
+
   const handleLogout = useCallback(async () => {
     await signOut();
     addToast('info', 'Sesi Berakhir', 'Anda telah keluar dari Portal Kehadiran Sekolah Binekas.');
@@ -679,6 +725,7 @@ export function SchoolProvider({ children }) {
     classes,
     students,
     calendarEvents,
+    unsyncedNationalCount,
     activeHoliday,
     masterLoading,
     dailyRows,
@@ -699,6 +746,7 @@ export function SchoolProvider({ children }) {
     handleCreateCalendarEvent,
     handleUpdateCalendarEvent,
     handleDeleteCalendarEvent,
+    handleSyncNationalHolidays,
     handleUpdateUksRecord,
     handleSendParentNotification,
     handleLogout,
