@@ -57,6 +57,14 @@ function addMinutesToHHmm(hhmm, minutesToAdd) {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
+const NOTIFICATION_TYPE_BY_STATUS = {
+  terlambat: 'late_alert',
+  sakit: 'health_notice',
+  izin: 'absence_alert',
+  alpa: 'absence_alert',
+  pulang_awal: 'general'
+};
+
 export default function AttendanceInputModule() {
   const {
     currentRole,
@@ -238,11 +246,24 @@ export default function AttendanceInputModule() {
       nextCheckOutHHmm = currentDraft.checkOutHHmm || (nowHHmm > startHHmm ? nowHHmm : endHHmm);
     }
 
+    const previousStatus = existing?.status || currentDraft.status || '';
+    const isStatusChanged = Boolean(previousStatus && previousStatus !== nextStatus);
+    const nextNotes = isStatusChanged ? '' : currentDraft.notes;
+    const nextHealthNotes = isStatusChanged
+      ? ''
+      : nextStatus === 'sakit'
+      ? currentDraft.healthNotes
+      : '';
+    const nextCorrectionReason = isStatusChanged ? '' : currentDraft.correctionReason;
+
     updateDraft(student, {
       status: nextStatus,
       lateMinutes: nextLate,
       checkInHHmm: nextCheckInHHmm,
-      checkOutHHmm: nextCheckOutHHmm
+      checkOutHHmm: nextCheckOutHHmm,
+      notes: nextNotes,
+      healthNotes: nextHealthNotes,
+      correctionReason: nextCorrectionReason
     });
 
     setSavingStudentId(student.id);
@@ -252,10 +273,10 @@ export default function AttendanceInputModule() {
       lateMinutes: nextLate,
       checkInTime: nextCheckInHHmm ? combineDateAndWibTime(selectedDate, nextCheckInHHmm) : null,
       checkOutTime: nextCheckOutHHmm ? combineDateAndWibTime(selectedDate, nextCheckOutHHmm) : null,
-      notes: currentDraft.notes,
-      healthNotes: nextStatus === 'sakit' ? currentDraft.healthNotes : '',
+      notes: nextNotes,
+      healthNotes: nextHealthNotes,
       correctionReason:
-        currentDraft.correctionReason ||
+        nextCorrectionReason ||
         (existing?.id && existing.status !== nextStatus
           ? `Perubahan status ${getStatusMeta(existing.status).label} ke ${getStatusMeta(nextStatus).label}`
           : '')
@@ -302,16 +323,22 @@ export default function AttendanceInputModule() {
     const rec = student.record;
     if (!rec?.id) return;
     const parentContact = resolveStudentParentContact(student);
+    const notificationType = NOTIFICATION_TYPE_BY_STATUS[rec.status] || 'absence_alert';
+    const detailNote =
+      rec.status === 'sakit'
+        ? rec.health_notes || rec.notes
+        : rec.notes || rec.health_notes;
+
     setSendingNotifId(student.id);
     await handleSendParentNotification({
       student_id: student.id,
       parent_id: parentContact.parentId,
       attendance_id: rec.id,
-      notification_type: rec.status === 'terlambat' ? 'late_alert' : 'absence_alert',
+      notification_type: notificationType,
       channel: 'whatsapp',
       recipient_phone: parentContact.phone,
       title: `Pemberitahuan Kehadiran — ${student.full_name}`,
-      message_body: `Yth. ${parentContact.parentName}, Orang Tua/Wali ${student.full_name} (${student.classes?.name || 'SD Binekas'}), pada ${formatDateIndo(selectedDate)} ananda tercatat dengan status ${getStatusMeta(rec.status).label}.${rec.notes ? ` Catatan: ${rec.notes}` : ''}`,
+      message_body: `Yth. ${parentContact.parentName}, Orang Tua/Wali ${student.full_name} (${student.classes?.name || 'SD Binekas'}), pada ${formatDateIndo(selectedDate)} ananda tercatat dengan status ${getStatusMeta(rec.status).label}.${detailNote ? ` Catatan: ${detailNote}` : ''}`,
       metadata: { attendance_date: selectedDate, status: rec.status }
     });
     setSendingNotifId(null);
@@ -708,10 +735,10 @@ export default function AttendanceInputModule() {
                         </button>
                       )}
 
-                      {/* Tombol Kirim Notifikasi WA untuk Alpa / Terlambat */}
+                      {/* Tombol Kirim Notifikasi WA untuk Terlambat / Sakit / Izin / Alpa / Pulang Awal */}
                       {currentRole.canSendNotifications &&
                         rec?.id &&
-                        (rec.status === 'alpa' || rec.status === 'terlambat') && (
+                        Boolean(NOTIFICATION_TYPE_BY_STATUS[rec.status]) && (
                           <button
                             type="button"
                             disabled={sendingNotifId === student.id}

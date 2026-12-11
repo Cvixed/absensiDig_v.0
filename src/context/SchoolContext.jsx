@@ -319,7 +319,7 @@ export function SchoolProvider({ children }) {
             checkOutTime: existing?.check_out_time || defaultCheckOut,
             lateMinutes: 0,
             inputMethod: 'manual',
-            notes: existing?.notes || null,
+            notes: existing?.id && existing.status === 'hadir' ? existing.notes : null,
             healthNotes: null,
             correctionReason: existing?.id ? 'Penandaan Hadir Massal Kelas' : null
           };
