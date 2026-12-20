@@ -20,9 +20,9 @@ SELECT
     nh.event_date::date,
     nh.title,
     nh.description,
-    nh.event_type,
+    nh.event_type::public.calendar_event_type,
     false,
-    NULL
+    NULL::public.academic_phase
 FROM public.academic_years ay
 JOIN (
     VALUES
@@ -118,7 +118,10 @@ WHERE NOT EXISTS (
       AND existing.event_date = nh.event_date::date
       AND (
           existing.title = nh.title
-          OR existing.event_type IN ('libur_nasional', 'cuti_bersama')
+          OR existing.event_type IN (
+              'libur_nasional'::public.calendar_event_type,
+              'cuti_bersama'::public.calendar_event_type
+          )
       )
 )
 ON CONFLICT (academic_year_id, event_date, title) DO NOTHING;
