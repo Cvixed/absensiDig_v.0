@@ -121,7 +121,7 @@ export function SchoolProvider({ children }) {
         setSelectedAcademicYearId(resolvedAy.id);
       }
 
-      const includeParents = profile.role !== 'uks';
+      const includeParents = !roleConfig.isParentPortal;
       const [clsList, studentList, calList] = await Promise.all([
         fetchClasses(null),
         fetchStudents({ includeParents }),
@@ -548,6 +548,19 @@ export function SchoolProvider({ children }) {
         }
 
         const phoneInfo = res?.recipient_phone ? ` ke ${res.recipient_phone}` : '';
+        if (res?.mode === 'whatsapp_web_only') {
+          addToast(
+            'warning',
+            'WhatsApp Siap • Riwayat Portal Butuh Migrasi 0012',
+            `Pesan WhatsApp${phoneInfo} siap dikirim, tetapi penyimpanan ke Pesan & Notifikasi Sekolah membutuhkan migrasi SQL 0012_uks_parent_whatsapp_rls.sql di Supabase.`,
+            {
+              duration: 10000,
+              action: res?.whatsapp_url ? { label: 'Buka WhatsApp', href: res.whatsapp_url } : null
+            }
+          );
+          return { ok: true, data: res };
+        }
+
         const modeText =
           res?.mode === 'gateway'
             ? `terkirim melalui WhatsApp Gateway${phoneInfo}`

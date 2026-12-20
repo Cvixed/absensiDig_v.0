@@ -170,14 +170,14 @@ export const ROLES = [
     canAccessLateAlerts: false,
     canAccessHealth: true,
     canEditUksFollowUp: true,
-    canSendNotifications: false,
+    canSendNotifications: true,
     canViewAuditLogs: false,
     canManageUsers: false,
     canManageCalendar: false,
     isParentPortal: false,
     defaultModule: 'rapor_report',
     description:
-      'Memantau data siswa sakit dan memperbarui catatan kesehatan serta status tindak lanjut penanganan UKS.'
+      'Memantau data siswa sakit, memperbarui catatan kesehatan serta tindak lanjut UKS, dan mengirim info kesehatan ke orang tua via WhatsApp.'
   },
   {
     id: 'orang_tua',

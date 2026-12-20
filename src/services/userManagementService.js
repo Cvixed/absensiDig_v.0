@@ -33,11 +33,45 @@ export async function fetchUserDirectory() {
       .select('id, class_id, teacher_id, is_homeroom, classes:class_id (id, code, name, phase)'),
     supabase
       .from('student_parents')
-      .select('id, student_id, parent_id, relationship, students:student_id (id, nis, full_name)')
+      .select(
+        'id, student_id, parent_id, relationship, students:student_id (id, nis, full_name, emergency_contact_name, emergency_contact_phone)'
+      )
   ]);
 
   if (profilesRes.error) {
     throw new Error(translateSupabaseError(profilesRes.error, 'Gagal memuat daftar pengguna.'));
+  }
+
+  // Sinkronkan nomor WA orang tua ke students.emergency_contact_phone bila masih kosong
+  // agar role UKS otomatis mendeteksi kontak orang tua tanpa input ulang.
+  const backfillPromises = [];
+  (profilesRes.data || []).forEach((p) => {
+    if (p.role !== 'orang_tua' || !p.is_active) return;
+    const cleanPhone = normalizeWhatsAppPhone(p.phone);
+    if (!cleanPhone) return;
+    const missingStudentIds = (studentParentsRes.data || [])
+      .filter(
+        (sp) =>
+          sp.parent_id === p.id &&
+          sp.students?.id &&
+          !normalizeWhatsAppPhone(sp.students.emergency_contact_phone)
+      )
+      .map((sp) => sp.students.id);
+
+    if (missingStudentIds.length > 0) {
+      backfillPromises.push(
+        supabase
+          .from('students')
+          .update({
+            emergency_contact_name: p.full_name || 'Orang Tua/Wali',
+            emergency_contact_phone: cleanPhone
+          })
+          .in('id', missingStudentIds)
+      );
+    }
+  });
+  if (backfillPromises.length > 0) {
+    await Promise.allSettled(backfillPromises);
   }
 
   const ctByTeacher = new Map();
@@ -264,6 +298,16 @@ export async function updateUserProfileAndAssignments(
       const { error: insSpErr } = await supabase.from('student_parents').insert(parentRows);
       if (insSpErr) {
         throw new Error(translateSupabaseError(insSpErr, 'Gagal menautkan anak ke akun orang tua.'));
+      }
+
+      if (cleanPhone) {
+        await supabase
+          .from('students')
+          .update({
+            emergency_contact_name: profilePatch.full_name || 'Orang Tua/Wali',
+            emergency_contact_phone: cleanPhone
+          })
+          .in('id', studentIds);
       }
     }
   }

@@ -11,7 +11,8 @@ const ALLOWED_ROLES = new Set([
   'admin_tu',
   'manajemen',
   'keuangan',
-  'tim_kelas'
+  'tim_kelas',
+  'uks'
 ]);
 
 function jsonResponse(status: number, body: Record<string, unknown>) {
@@ -111,6 +112,13 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(400, {
           ok: false,
           error: 'Parameter student_id, title, dan message_body wajib diisi.'
+        });
+      }
+
+      if (callerProfile.role === 'uks' && notification_type !== 'health_notice') {
+        return jsonResponse(403, {
+          ok: false,
+          error: 'Peran UKS hanya dapat mengirim notifikasi informasi kesehatan (health_notice).'
         });
       }
 

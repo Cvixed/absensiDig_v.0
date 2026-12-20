@@ -197,12 +197,29 @@ export async function sendParentNotification(payload) {
     .single();
 
   if (insertErr) {
+    const errMsg = String(insertErr.message || '').toLowerCase();
+    const isRlsDenied =
+      insertErr.code === '42501' ||
+      errMsg.includes('row-level security') ||
+      errMsg.includes('insufficient_privilege');
+
+    if (isRlsDenied && waUrl) {
+      return {
+        ok: true,
+        mode: 'whatsapp_web_only',
+        notificationLogged: false,
+        recipient_phone: recipientPhone,
+        whatsapp_url: waUrl
+      };
+    }
+
     throw new Error(translateSupabaseError(insertErr, 'Gagal menyimpan notifikasi orang tua.'));
   }
 
   return {
     ok: true,
     mode: deliveryMode,
+    notificationLogged: true,
     recipient_phone: recipientPhone,
     whatsapp_url: waUrl,
     notification: insertedNotif
