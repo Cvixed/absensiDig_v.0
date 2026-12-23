@@ -1,0 +1,42 @@
+REKAP REVISI USER MANUAL SIHADIR (v2.0 -> v2.1)
+Berdasarkan Audit Langsung Website https://absensidigitalbinekas.vercel.app/ (23 Desember 2026)
+File Word Hasil Pembaruan: docs/User_Manual_-_Absensi_Digital_SD_Binekas_REVISI_v2.1.docx
+
+=== A. PERBAIKAN FAKTUAL / KETIDAKSESUAIAN ===
+1. Cover & Daftar Perubahan:
+   - Diperbarui menjadi Versi 2.1 (23 Desember 2026) dengan riwayat perubahan audit website langsung.
+2. BAB 3.1 & 3.2 (Pilih Peran Pengguna di Halaman Login):
+   - Ditambahkan keterangan bahwa meskipun tombol demo telah dihapus, mengklik kartu peran saat kolom email kosong masih mengisi akun contoh secara otomatis; pengguna wajib menggantinya dengan akun pribadi sebelum klik Masuk Sekarang.
+3. BAB 3.5 & BAB 5.3 (Filter Tahun Ajaran di Portal Orang Tua):
+   - Dikoreksi: pada website saat ini, mengganti dropdown Tahun Ajaran di header kanan atas belum menyaring ulang riwayat harian maupun ringkasan mingguan pada Portal Orang Tua, dan pilihan bulan di Raport & Pemantauan tetap mengikuti tahun ajaran berjalan.
+4. BAB 3.7 (Tampilan Ponsel):
+   - Dijelaskan bahwa bilah menu bawah pada ponsel tampil berupa ikon tanpa teks label (hanya label aksesibilitas), tombol tema & label peran berada di kanan atas, dan toast notifikasi di bawah layar dapat ditutup (x) jika menutupi menu bawah.
+5. BAB 4.3, Tabel 3, BAB 9.2, BAB 10 (Penguncian Hari Libur):
+   - Ditambahkan bahwa pada hari libur Kalender Akademik muncul spanduk pemberitahuan hari libur dan selain tombol Alpa, tombol Tandai Semua Hadir juga ikut terkunci.
+6. BAB 4.4 (Filter Fase Guru):
+   - Dijelaskan bahwa opsi Filter Fase pada akun guru hanya menampilkan fase sesuai kelas yang diampu.
+7. BAB 4.5 & Tabel 6 (Detail & Alasan Koreksi):
+   - Dijelaskan bahwa status H Hadir juga memiliki tombol Detail jika sudah tercatat, dan kolom Alasan Koreksi (Opsional) hanya muncul pada mode koreksi (tidak tampil untuk siswa Belum Diabsen).
+8. BAB 4.8 (Riwayat Notifikasi untuk Guru):
+   - Ditambahkan panduan bagian Riwayat Pengiriman Notifikasi Orang Tua yang ternyata juga tampil pada akun Wali Kelas / Guru.
+9. BAB 6.2 & 6.3 (Halaman Kesehatan & UKS):
+   - Dikoreksi nama 4 kartu ringkasan (termasuk Perlu Pemantauan / Penanganan), info Riwayat Medis Dasar & kontak wali pada kartu siswa, serta mekanisme baru Kirim WA Orang Tua / Kirim WA per tanggal (tetap aktif walau nomor WA belum terdaftar; membuka jendela Kirim WhatsApp ke Orang Tua dengan input manual & edit pesan).
+   - Ditambahkan info dropdown Pilih Tanggal Catatan Sakit di modal Tindak Lanjut UKS bila siswa sakit > 1 tanggal, serta kontrol filter Kalender Akademik UKS (Bulan Ini, Semua Bulan, Semua Jenis).
+
+=== B. PENAMBAHAN FITUR & DETAIL UI ===
+10. BAB 5.2: Baris Catatan Kesehatan hanya tampil bila siswa memiliki riwayat medis.
+11. BAB 4.7 & 8.2: Ditambahkan catatan ejaan aktual label "Siswa Terecord" di layar.
+12. BAB 5.4 & 7.7: Ditambahkan keterangan footer riwayat cetak, barcode verifikasi pada Pengesahan raport, serta posisi panel Ringkasan Kehadiran Bulanan Dinas di bagian bawah keempat tab Raport & Pemantauan.
+13. BAB 7.1: Ditambahkan informasi bahwa halaman awal setelah login IT / Manajemen adalah Manajemen Akun.
+14. BAB 7.9: Dijelaskan Export Rekap Dinas (.xlsx) hanya memakai filter Tahun Ajaran karena otomatis memuat 4 blok Semester I & II.
+15. BAB 7.11: Ditambahkan langkah rinci penggunaan modal Kenaikan Kelas Siswa (Kelas Asal, Kelas Tujuan, ringkasan jumlah siswa, Proses Kenaikan Kelas).
+16. BAB 7.12: Dijelaskan opsi filter Penghapusan pada Jenis Aktivitas serta posisi info peran di bagian atas Audit Log & Peran.
+17. BAB 7.13 & Tabel 9: Diperbarui label persis kolom Buat Akun (Kata Sandi Awal min. 8 kar., Peran bawaan Wali Kelas / Guru, No. WhatsApp Format 628...), tombol Aktifkan untuk akun nonaktif, dan tombol Hapus yang dinonaktifkan pada akun IT sendiri.
+18. BAB 7.14: Dijelaskan kotak centang pembaruan absensi harian sudah tercentang bawaan dan format rentang jam pada kolom Status.
+19. BAB 7.15: Ditambahkan keterangan 3 legenda warna kalender dan syarat tampilnya tombol Sinkronkan Libur Nasional (hanya muncul jika ada libur nasional belum tersinkron).
+
+=== C. CATATAN BUG WEBSITE LIVE (UNTUK TIM DEVELOPER) ===
+- RaportModule.jsx: Kop raport tercetak "TA  • Semester  • <Bulan>" kosong karena nilai academic_year_name / semester dari view kosong.
+- ParentPortalModule.jsx: Query belum memfilter data berdasarkan selectedAcademicYearId di header.
+- LoginPage.jsx: DEMO_ACCOUNTS_BY_ROLE masih mengisi email/password otomatis saat kartu peran diklik.
+- Header UKS: Masih menampilkan judul umum modul "Raport & Pemantauan Siswa".
